@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -86,11 +88,20 @@ class AppNavigator(
     @Composable
     fun render() {
         val parentOwner = checkNotNull(LocalViewModelStoreOwner.current)
+        val focusManager = LocalFocusManager.current
+        val keyboardController = LocalSoftwareKeyboardController.current
         var containerWidthPx by remember { mutableIntStateOf(0) }
         val progress = remember { Animatable(1f) }
         // 同步记录 LaunchedEffect 已完成 snapTo(0f) 的转场序号；
         // 在 LaunchedEffect 执行前的第 0 帧，appliedToken != transitionToken，直接同步按 0f 计算位移，彻底避免闪一帧旧值。
         var appliedToken by remember { mutableIntStateOf(0) }
+
+        // 保活栈切页时底页不会从组合树销毁，必须主动清除焦点并收起软键盘，避免新页面打字串改底页输入框
+        val topPageId = pages.lastOrNull()?.id
+        LaunchedEffect(topPageId) {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+        }
 
         DisposableEffect(this) {
             onDispose {
