@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
@@ -191,21 +192,39 @@ fun LocalImportPage(
                                                         title = stringResource(R.string.setting_remove_directory_title),
                                                         buttons = { close ->
                                                             TextButton(
+                                                                onClick = close,
+                                                                colors = ButtonDefaults.textButtonColors(
+                                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                )
+                                                            ) {
+                                                                Text(stringResource(R.string.album_cancel))
+                                                            }
+                                                            TextButton(
                                                                 onClick = {
                                                                     viewModel.removeDirectory(directory)
                                                                     close()
-                                                                }
+                                                                },
+                                                                colors = ButtonDefaults.textButtonColors(
+                                                                    contentColor = MaterialTheme.colorScheme.error
+                                                                )
                                                             ) {
                                                                 Text(stringResource(R.string.album_action_delete))
                                                             }
                                                         }
                                                     ) {
-                                                        Text(
-                                                            stringResource(
-                                                                R.string.setting_remove_directory_message,
-                                                                directory.name
+                                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                            Text(
+                                                                stringResource(
+                                                                    R.string.setting_remove_directory_message,
+                                                                    directory.name
+                                                                )
                                                             )
-                                                        )
+                                                            Text(
+                                                                text = stringResource(R.string.setting_remove_directory_warning),
+                                                                color = MaterialTheme.colorScheme.error,
+                                                                style = MaterialTheme.typography.bodySmall
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }

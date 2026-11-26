@@ -32,6 +32,9 @@ interface AlbumDao {
     @Query("SELECT * FROM albums WHERE albumPath = :path LIMIT 1")
     suspend fun queryAlbumByPath(path: String): AlbumEntity?
 
+    @Query("SELECT * FROM albums")
+    suspend fun queryAllAlbums(): List<AlbumEntity>
+
     @Query("SELECT albumPath FROM albums WHERE albumPath = :path OR substr(albumPath, 1, length(:childPrefix)) = :childPrefix")
     suspend fun queryAlbumPathsUnderPath(path: String, childPrefix: String): List<String>
 

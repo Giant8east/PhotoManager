@@ -52,6 +52,12 @@
     <string name="setting_title">Settings</string>
     <string name="setting_local_import">Local import</string>
     <string name="setting_remote_connect">Remote connection</string>
+    <string name="setting_backup_export">Export metadata backup</string>
+    <string name="setting_backup_import">Restore metadata backup</string>
+    <string name="setting_backup_export_success">Backup exported: %1$d groups, %2$d albums</string>
+    <string name="setting_backup_export_failed">Export failed: %1$s</string>
+    <string name="setting_backup_import_success">Restored %1$d albums, created %2$d groups (%3$d not in library)</string>
+    <string name="setting_backup_import_failed">Restore failed: %1$s</string>
     <string name="remote_download_path">Download path</string>
     <string name="remote_download_path_unset">Not configured</string>
     <string name="lan_devices_section">Devices on this network</string>
@@ -218,6 +224,7 @@
     <string name="album_card_uploader_placeholder">Uploader</string>
     <string name="album_card_rating_placeholder">★★★★★</string>
     <string name="album_card_category_placeholder">CATEGORY</string>
-    <string name="setting_remove_directory_title">移除导入目录</string>
-    <string name="setting_remove_directory_message">确定要移除目录「%1$s」吗？本地文件不会被删除，但该目录下相册的分组、收藏与阅读进度记录将被清理。</string>
+    <string name="setting_remove_directory_title">Remove import directory</string>
+    <string name="setting_remove_directory_message">Remove directory “%1$s”? Local image files will not be deleted.</string>
+    <string name="setting_remove_directory_warning">Warning: removing this directory will permanently clear all album groups, favorites, custom order, and reading progress under it. Export a metadata backup in Settings first if needed.</string>
 </resources>

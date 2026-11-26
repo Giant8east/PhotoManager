@@ -159,6 +159,15 @@
     <string name="setting_title">设置</string>
     <string name="setting_local_import">本地导入</string>
     <string name="setting_remote_connect">远程连接</string>
+    <string name="setting_backup_export">导出元数据备份</string>
+    <string name="setting_backup_import">导入元数据恢复</string>
+    <string name="setting_backup_export_success">备份已导出：%1$d 个分组，%2$d 个相册</string>
+    <string name="setting_backup_export_failed">导出失败：%1$s</string>
+    <string name="setting_backup_import_success">已恢复 %1$d 个相册、新建 %2$d 个分组（跳过 %3$d 个未导入相册）</string>
+    <string name="setting_backup_import_failed">恢复失败：%1$s</string>
+    <string name="setting_remove_directory_title">移除导入目录</string>
+    <string name="setting_remove_directory_message">确定要移除目录“%1$s”吗？本地图片文件不会被删除。</string>
+    <string name="setting_remove_directory_warning">注意：移除后将立即清除该目录下所有相册的分组、收藏、自定义排序与阅读进度且无法撤销！建议先在设置页导出元数据备份。</string>
     <string name="album_action_hide">隐藏相册</string>
     <string name="album_action_unhide">取消隐藏</string>
     <string name="album_hidden_done">已从系统相册隐藏</string>
