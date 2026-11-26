@@ -29,17 +29,46 @@ class AlbumIndexer @Inject constructor(
     /**
      * 扫描单个文件夹并写库；返回这一层是否还有图片，也就是它自己算不算一个相册。
      *
-     * 目录不存在时扫描返回 null：删掉这条记录即可；
-     * "磁盘上已经不存在、记录还在"的后代记录由同步入口在整棵树扫完后统一清理（见 [AlbumSyncData]）。
-     * 目录存在但读不了时会抛异常，交给调度器记成一次失败，避免权限抖动把记录误删。
+     * - [forceFullScan] 为 false（后台全盘同步）时，先比对目录 `modifiedAt` 与数据库记录：
+     *   一致则跳过逐图扫描和写库，仅补齐缺失的 `.thumb`；
+     * - [forceFullScan] 为 true（手动刷新 / 删除后核验 / 下载入库）时始终全量扫描本层图片；
+     * - 写入 `.thumb` 会刷新目录的 `mtime`，因此生成缩略图后重新读取一次目录 `modifiedAt` 落库，
+     *   保证下一次全盘同步能直接命中快速跳过。
      */
-    suspend fun scanAndWrite(path: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun scanAndWrite(path: String, forceFullScan: Boolean = true): Boolean = withContext(Dispatchers.IO) {
         val normalized = LocalPaths.normalize(path)
-        val scanned = directoryScanner.scanAlbum(File(normalized))
+        val directory = File(normalized)
+        val existing = database.albumDao().queryAlbumByPath(normalized)
+
+        if (!forceFullScan && existing != null && existing.modifiedAt != null) {
+            val currentModifiedAt = directoryScanner.readDirectoryModifiedAt(directory)
+            if (currentModifiedAt == null) {
+                database.albumDao().deleteAlbumByPath(normalized)
+                return@withContext false
+            }
+            if (currentModifiedAt == existing.modifiedAt) {
+                if (!thumbGenerator.thumbFile(normalized).isFile && existing.coverPath.isNotEmpty()) {
+                    val created = thumbGenerator.ensureAlbumThumb(
+                        albumPath = normalized,
+                        firstPhotoPath = existing.coverPath,
+                        forceRebuild = false
+                    )
+                    // 补写 .thumb 会改变目录 mtime，顺手把最新 mtime 写回数据库以免下次同步失效
+                    if (created != null) {
+                        val updatedModifiedAt = directoryScanner.readDirectoryModifiedAt(directory)
+                        if (updatedModifiedAt != null && updatedModifiedAt != existing.modifiedAt) {
+                            database.albumDao().updateAlbums(listOf(existing.copy(modifiedAt = updatedModifiedAt)))
+                        }
+                    }
+                }
+                return@withContext true
+            }
+        }
+
+        val scanned = directoryScanner.scanAlbum(directory)
         val hasPhotos = scanned != null && scanned.photos.isNotEmpty()
         if (hasPhotos) {
             val firstPhotoPath = scanned.photos.first().contentUri
-            val existing = database.albumDao().queryAlbumByPath(normalized)
             // 首图换人时强制重建 .thumb，防止旧 .thumb 时间戳更新导致删掉首图后封面不更新
             val coverChanged = existing != null && existing.coverPath != firstPhotoPath
             thumbGenerator.ensureAlbumThumb(
@@ -47,7 +76,9 @@ class AlbumIndexer @Inject constructor(
                 firstPhotoPath = firstPhotoPath,
                 forceRebuild = coverChanged
             )
-            saveScannedAlbum(scanned)
+            // 生成或更新 .thumb 可能刷新目录 mtime，写库前取最新 mtime，避免下次同步误判目录有变更
+            val latestModifiedAt = directoryScanner.readDirectoryModifiedAt(directory) ?: scanned.modifiedAt
+            saveScannedAlbum(scanned.copy(modifiedAt = latestModifiedAt))
         } else {
             database.albumDao().deleteAlbumByPath(normalized)
         }

@@ -32,6 +32,19 @@ internal data class ScannedAlbum(
 class DirectoryScanner @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
+    /** 只读取单个目录的最后修改时间（不枚举子文件）；目录不存在返回 null。 */
+    internal suspend fun readDirectoryModifiedAt(directory: File): String? {
+        val attributes = try {
+            withContext(Dispatchers.IO) {
+                Files.readAttributes(directory.toPath(), BasicFileAttributes::class.java)
+            }
+        } catch (_: NoSuchFileException) {
+            return null
+        }
+        check(attributes.isDirectory) { context.getString(R.string.path_not_directory, directory.path) }
+        return formatEpochMillis(attributes.lastModifiedTime().toMillis())
+    }
+
     /** 扫描已规范化绝对路径的单个目录，包含隐藏项；明确不存在时返回 null。 */
     internal suspend fun scanAlbum(directory: File): ScannedAlbum? {
         val attributes = try {
