@@ -81,6 +81,20 @@ class FolderTaskScheduler @Inject constructor(
         return handle
     }
 
+    /** 取消所有尚未开始执行的指定类型排队任务（例如用户点「停止同步」时清掉积压的 SCAN_REFRESH）。 */
+    suspend fun cancelPending(kind: TaskKind) {
+        mutex.withLock {
+            val iterator = pending.iterator()
+            while (iterator.hasNext()) {
+                val queued = iterator.next()
+                if (queued.task.kind == kind) {
+                    iterator.remove()
+                    queued.deferred.complete(TaskResult.Cancelled)
+                }
+            }
+        }
+    }
+
     /**
      * 把任务放进队列，保证"同一路径只排一个任务"。
      *

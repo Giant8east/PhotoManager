@@ -45,8 +45,17 @@ class DirectoryScanner @Inject constructor(
         return formatEpochMillis(attributes.lastModifiedTime().toMillis())
     }
 
-    /** 扫描已规范化绝对路径的单个目录，包含隐藏项；明确不存在时返回 null。 */
-    internal suspend fun scanAlbum(directory: File): ScannedAlbum? {
+    /**
+     * 扫描已规范化绝对路径的单个目录，包含隐藏项；明确不存在时返回 null。
+     *
+     * - [existingPhotos] 非空时（增量同步）：命中同名已存在图片直接复用库内元数据，跳过 `stat` 与动图文件头读取；
+     * - 未命中（新图片或手动全量刷新）：用单次 `Files.readAttributes` 一次性读取类型、大小与修改时间，
+     *   将 Android 11+ FUSE 上每文件 4 次 `stat` 合并为 1 次。
+     */
+    internal suspend fun scanAlbum(
+        directory: File,
+        existingPhotos: Map<String, PhotoEntity> = emptyMap()
+    ): ScannedAlbum? {
         val attributes = try {
             withContext(Dispatchers.IO) {
                 Files.readAttributes(directory.toPath(), BasicFileAttributes::class.java)
@@ -65,22 +74,35 @@ class DirectoryScanner @Inject constructor(
 
         for (entry in entries) {
             currentCoroutineContext().ensureActive()
-            if (entry.isDirectory) {
+            val entryName = entry.name
+            val photoPath = if (dirPath == "/") "/$entryName" else "$dirPath/$entryName"
+            val reused = existingPhotos[photoPath]
+            if (reused != null) {
+                totalSize += reused.sizeBytes ?: 0L
+                photos += reused
+                continue
+            }
+
+            val entryAttrs = try {
+                Files.readAttributes(entry.toPath(), BasicFileAttributes::class.java)
+            } catch (_: NoSuchFileException) {
+                continue
+            }
+            if (entryAttrs.isDirectory) {
                 children += entry
-            } else if (entry.isFile && entry.name == NO_MEDIA_FILE_NAME) {
+            } else if (entryAttrs.isRegularFile && entryName == NO_MEDIA_FILE_NAME) {
                 hasNoMedia = true
-            } else if (entry.isFile && isImageFile(entry)) {
-                val size = entry.length()
+            } else if (entryAttrs.isRegularFile && isImageFile(entry)) {
+                val size = entryAttrs.size()
                 totalSize += size
-                val photoPath = if (dirPath == "/") "/${entry.name}" else "$dirPath/${entry.name}"
-                val format = PhotoFormat.fromFileName(entry.name)
+                val format = PhotoFormat.fromFileName(entryName)
                 val isAnimated = format == PhotoFormat.GIF ||
                     (format in ANIMATED_CANDIDATE_FORMATS && PhotoFormat.isAnimatedImage(entry))
                 photos += PhotoEntity(
                     albumId = 0,
-                    name = entry.name,
+                    name = entryName,
                     contentUri = photoPath,
-                    modifiedAt = formatEpochMillis(entry.lastModified()),
+                    modifiedAt = formatEpochMillis(entryAttrs.lastModifiedTime().toMillis()),
                     sizeBytes = size,
                     isAnimated = isAnimated
                 )

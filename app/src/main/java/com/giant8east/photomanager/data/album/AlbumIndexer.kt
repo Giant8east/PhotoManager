@@ -65,7 +65,13 @@ class AlbumIndexer @Inject constructor(
             }
         }
 
-        val scanned = directoryScanner.scanAlbum(directory)
+        // 增量同步时把库里已有图片按路径传给扫描器，同名老图直接复用元数据，只对新增图片读属性与动图头
+        val existingPhotos = if (!forceFullScan && existing != null) {
+            database.photoDao().queryPhotosByAlbumId(existing.id).associateBy { it.contentUri }
+        } else {
+            emptyMap()
+        }
+        val scanned = directoryScanner.scanAlbum(directory, existingPhotos = existingPhotos)
         val hasPhotos = scanned != null && scanned.photos.isNotEmpty()
         if (hasPhotos) {
             val firstPhotoPath = scanned.photos.first().contentUri

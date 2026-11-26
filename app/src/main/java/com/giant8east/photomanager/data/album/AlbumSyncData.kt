@@ -10,7 +10,9 @@ import com.giant8east.photomanager.data.task.TaskResult
 import com.giant8east.photomanager.util.LocalPaths
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 
@@ -45,7 +47,15 @@ class AlbumSyncData @Inject constructor(
         val handles = directories.map { directory ->
             scheduler.enqueue(FolderTask(directory, TaskKind.SCAN_REFRESH))
         }
-        handles.awaitAll()
+        try {
+            handles.awaitAll()
+        } catch (cancelled: CancellationException) {
+            // 用户点停止同步时同步清掉调度器队列里积压的 SCAN_REFRESH，避免后台继续写库导致数量继续涨
+            withContext(NonCancellable) {
+                scheduler.cancelPending(TaskKind.SCAN_REFRESH)
+            }
+            throw cancelled
+        }
         unindexVanished(normalizedRoot, directories)
     }
 
