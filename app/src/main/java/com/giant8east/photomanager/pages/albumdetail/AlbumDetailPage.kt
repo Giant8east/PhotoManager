@@ -564,13 +564,16 @@ private fun AlbumDetailTagSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(16.dp)
     ) {
+        val groupBg = appColors.tagGroupBackground
+        val tagBg = appColors.tagBackground
         for ((namespace, items) in grouped) {
+            // 严格对齐 EhViewer gallery_tag_group + item_gallery_tag：
+            // 左侧半圆胶囊分类底色（浅色紫/暗色灰），右侧流式半圆胶囊标签底色（浅色青/暗色灰），
+            // 统一 4dp 外边距、12dp×4dp 内边距、14sp 白色文字。
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 val label = when (namespace) {
@@ -579,46 +582,46 @@ private fun AlbumDetailTagSection(
                     AlbumNameParser.NS_OTHER -> stringResource(R.string.tag_namespace_other)
                     else -> namespace
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = label,
-                        style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                FlowRow(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                EhTagPill(text = label, backgroundColor = groupBg, onClick = null)
+                FlowRow(modifier = Modifier.weight(1f)) {
                     for (tag in items) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
-                                .then(
-                                    if (onTagClick != null) {
-                                        Modifier.clickable { onTagClick(tag.namespace, tag.value) }
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = tag.value,
-                                style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
+                        EhTagPill(
+                            text = tag.value,
+                            backgroundColor = tagBg,
+                            onClick = if (onTagClick != null) {
+                                { onTagClick(tag.namespace, tag.value) }
+                            } else {
+                                null
+                            }
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+/** 严格复刻 EhViewer RoundSideRectDrawable + item_gallery_tag 的半圆胶囊标签。 */
+@Composable
+private fun EhTagPill(
+    text: String,
+    backgroundColor: androidx.compose.ui.graphics.Color,
+    onClick: (() -> Unit)?
+) {
+    Box(
+        modifier = Modifier
+            .padding(4.dp)
+            .clip(RoundedCornerShape(50))
+            .background(backgroundColor)
+            .then(
+                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+            )
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = text,
+            style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+            color = androidx.compose.ui.graphics.Color.White
+        )
     }
 }

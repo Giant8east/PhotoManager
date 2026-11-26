@@ -25,7 +25,11 @@ data class AppColors(
     val fabPrimaryBackground: Color,
     val fabPrimaryContent: Color,
     val actionText: Color,
-    val accentActionText: Color
+    val accentActionText: Color,
+    /** EhViewer 详情页标签分类胶囊底色（浅色 AccentPurple，暗色 #4A4A4A）。 */
+    val tagGroupBackground: Color,
+    /** EhViewer 详情页标签值胶囊底色（浅色 Teal，暗色 #4A4A4A）。 */
+    val tagBackground: Color
 )
 
 private val LightAppColors = AppColors(
@@ -41,7 +45,9 @@ private val LightAppColors = AppColors(
     fabPrimaryBackground = Teal,
     fabPrimaryContent = Color.White,
     actionText = Teal,
-    accentActionText = AccentPurple
+    accentActionText = AccentPurple,
+    tagGroupBackground = AccentPurple,
+    tagBackground = Teal
 )
 
 private val DarkAppColors = AppColors(
@@ -57,7 +63,9 @@ private val DarkAppColors = AppColors(
     fabPrimaryBackground = Color(0xFF616161),
     fabPrimaryContent = Color(0xFFF5F5F5),
     actionText = Color(0xB3FFFFFF),
-    accentActionText = Color(0xB3FFFFFF)
+    accentActionText = Color(0xB3FFFFFF),
+    tagGroupBackground = Color(0xFF4A4A4A),
+    tagBackground = Color(0xFF4A4A4A)
 )
 
 private val LocalAppColors = staticCompositionLocalOf { LightAppColors }
