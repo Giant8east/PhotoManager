@@ -19,7 +19,7 @@ class ThumbGenerator @Inject constructor() {
     fun thumbFile(albumPath: String): File = File(albumPath, THUMB_FILE_NAME)
 
     /**
-     * 确保相册目录下的 `.thumb` 存在且与首图同步；仅在缺失、首图换人或首图更新时重新生成。
+     * 确保相册目录下的 `.thumb` 存在；仅在缺失或首图换人（[forceRebuild]）时重新生成。
      * 生成失败只记录日志并返回 null，不阻塞相册同步，展示层自动回退原图。
      */
     suspend fun ensureAlbumThumb(
@@ -27,14 +27,12 @@ class ThumbGenerator @Inject constructor() {
         firstPhotoPath: String,
         forceRebuild: Boolean
     ): File? = withContext(Dispatchers.IO) {
+        val target = thumbFile(albumPath)
+        val needsBuild = forceRebuild || !target.isFile
+        if (!needsBuild) return@withContext target
+
         val source = File(firstPhotoPath)
         if (!source.isFile) return@withContext null
-
-        val target = thumbFile(albumPath)
-        val needsBuild = forceRebuild ||
-            !target.isFile ||
-            target.lastModified() < source.lastModified()
-        if (!needsBuild) return@withContext target
 
         val bytes = encodePreviewBytes(source) ?: return@withContext null
         val temp = File(albumPath, THUMB_TEMP_FILE_NAME)
