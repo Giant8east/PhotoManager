@@ -29,6 +29,13 @@
     <string name="tag_namespace_author">作者</string>
     <string name="tag_namespace_event">活动</string>
     <string name="tag_namespace_other">其他</string>
+    <string name="album_detail_split_collections">拆分为合集相册</string>
+    <string name="album_split_none_detected">当前目录未检测到可拆分的多合集图片</string>
+    <string name="album_split_dialog_title">拆分为合集相册</string>
+    <string name="album_split_dialog_summary">预计拆出 %1$d 个合集子目录（移动 %2$d 张图片），%3$d 张未匹配图片保留在原目录。新相册将自动继承当前分组、收藏与作者标签。</string>
+    <string name="album_split_include_single">同时拆分 %1$d 个仅含 1 张图的合集</string>
+    <string name="album_split_confirm">开始拆分</string>
+    <string name="album_split_success">已拆分 %1$d 个合集（移动 %2$d 张图片）</string>
     <string name="album_detail_photo_index">%1$d</string>
     <string name="album_detail_progress">%1$d/%2$dP</string>
     <string name="album_detail_read">阅读</string>

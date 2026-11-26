@@ -17,6 +17,9 @@ import com.giant8east.photomanager.data.album.AlbumSyncData
 import com.giant8east.photomanager.data.album.RefreshAlbumResult
 import com.giant8east.photomanager.data.database.AlbumEntity
 import com.giant8east.photomanager.data.database.AlbumTagEntity
+import com.giant8east.photomanager.data.split.CollectionSplitAnalyzer
+import com.giant8east.photomanager.data.split.CollectionSplitPlan
+import com.giant8east.photomanager.data.split.CollectionSplitter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -28,6 +31,8 @@ import dagger.assisted.AssistedInject
 class AlbumDetailViewModel @AssistedInject constructor(
     private val albumData: AlbumData,
     private val albumSyncData: AlbumSyncData,
+    private val splitAnalyzer: CollectionSplitAnalyzer,
+    private val collectionSplitter: CollectionSplitter,
     @ApplicationContext private val context: Context,
     @Assisted private val albumId: Long,
     @Assisted private val albumPath: String
@@ -38,6 +43,10 @@ class AlbumDetailViewModel @AssistedInject constructor(
     }
 
     var state by mutableStateOf<PageState<AlbumDetailUiState>>(PageState.Loading)
+        private set
+    var splitPreview by mutableStateOf<CollectionSplitPlan?>(null)
+        private set
+    var isSplitting by mutableStateOf(false)
         private set
     private var loadJob: Job? = null
     private var refreshJob: Job? = null
@@ -133,6 +142,57 @@ class AlbumDetailViewModel @AssistedInject constructor(
             } catch (error: Exception) {
                 Log.w(TAG, "Failed to toggle hidden for album ${album.id}", error)
                 Toast.makeText(context, R.string.album_operation_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /** 扫描当前目录，检测是否包含可拆分的多合集图片；满足条件则弹出预览确认。 */
+    fun analyzeSplitCollections() {
+        if (isSplitting) return
+        viewModelScope.launch {
+            try {
+                val plan = splitAnalyzer.analyze(albumPath)
+                if (plan == null || plan.groups.size < 2) {
+                    Toast.makeText(context, R.string.album_split_none_detected, Toast.LENGTH_SHORT).show()
+                } else {
+                    splitPreview = plan
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Failed to analyze split collections for $albumPath", error)
+                Toast.makeText(context, R.string.album_operation_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun dismissSplitPreview() {
+        if (!isSplitting) splitPreview = null
+    }
+
+    /** 确认执行多合集目录拆分；若拆分后原目录已无图片则通过回调退出详情页。 */
+    fun confirmSplitCollections(includeSinglePage: Boolean, onCompleted: (Boolean) -> Unit) {
+        val plan = splitPreview ?: return
+        if (isSplitting) return
+        isSplitting = true
+        viewModelScope.launch {
+            try {
+                val result = collectionSplitter.splitAlbum(plan, includeSinglePage)
+                splitPreview = null
+                val message = context.getString(
+                    R.string.album_split_success,
+                    result.splitCollections,
+                    result.movedFiles
+                )
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                onCompleted(result.parentStillHasPhotos)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Failed to split collections for $albumPath", error)
+                Toast.makeText(context, R.string.album_operation_failed, Toast.LENGTH_SHORT).show()
+            } finally {
+                isSplitting = false
             }
         }
     }

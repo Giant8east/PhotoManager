@@ -80,10 +80,78 @@ fun AlbumDetailPage(
             onRefreshDirectory = viewModel::refreshDirectory,
             onToggleFavorite = viewModel::toggleFavorite,
             onToggleHidden = viewModel::toggleHidden,
+            onSplitCollections = viewModel::analyzeSplitCollections,
             onTagClick = onTagClick,
             onOpenViewer = { index ->
                 navigator.pushTo(useSafeArea = false) {
                     PhotoViewerPage(navigator, content.album.id, index)
+                }
+            }
+        )
+    }
+
+    val splitPlan = viewModel.splitPreview
+    if (splitPlan != null) {
+        var includeSinglePage by remember(splitPlan) { mutableStateOf(false) }
+        val selected = splitPlan.selectedGroups(includeSinglePage)
+        val totalMoved = selected.sumOf { it.files.size }
+        AlertDialog(
+            onDismissRequest = viewModel::dismissSplitPreview,
+            title = { Text(stringResource(R.string.album_split_dialog_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(
+                            R.string.album_split_dialog_summary,
+                            selected.size,
+                            totalMoved,
+                            splitPlan.unmatchedCount
+                        )
+                    )
+                    if (splitPlan.singlePageGroupCount > 0) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.clickable(enabled = !viewModel.isSplitting) {
+                                includeSinglePage = !includeSinglePage
+                            }
+                        ) {
+                            Checkbox(
+                                checked = includeSinglePage,
+                                enabled = !viewModel.isSplitting,
+                                onCheckedChange = { includeSinglePage = it }
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.album_split_include_single,
+                                    splitPlan.singlePageGroupCount
+                                )
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = viewModel::dismissSplitPreview,
+                    enabled = !viewModel.isSplitting,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                ) {
+                    Text(stringResource(R.string.album_detail_cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.confirmSplitCollections(includeSinglePage) { parentStillHasPhotos ->
+                            if (!parentStillHasPhotos) navigator.pop()
+                        }
+                    },
+                    enabled = !viewModel.isSplitting && selected.isNotEmpty(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = appColors.actionText)
+                ) {
+                    Text(stringResource(R.string.album_split_confirm))
                 }
             }
         )
@@ -105,6 +173,7 @@ internal fun AlbumDetailContent(
     onOpenViewer: (Int) -> Unit,
     actionsEnabled: Boolean = true,
     onToggleHidden: () -> Unit = {},
+    onSplitCollections: (() -> Unit)? = null,
     onTagClick: ((namespace: String, value: String) -> Unit)? = null,
     // 远端详情页可将左侧"收藏"按钮替换为"下载 / 已下载"按钮
     primaryActionLabel: String? = null,
@@ -194,6 +263,7 @@ internal fun AlbumDetailContent(
                                 onRefreshDirectory = onRefreshDirectory,
                                 onToggleFavorite = onToggleFavorite,
                                 onToggleHidden = onToggleHidden,
+                                onSplitCollections = onSplitCollections,
                                 onTagClick = onTagClick,
                                 primaryActionLabel = primaryActionLabel,
                                 primaryActionEnabled = primaryActionEnabled,
@@ -279,6 +349,7 @@ private fun AlbumDetailHeader(
     onRefreshDirectory: ((Boolean) -> Unit) -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleHidden: () -> Unit,
+    onSplitCollections: (() -> Unit)?,
     onTagClick: ((namespace: String, value: String) -> Unit)?,
     primaryActionLabel: String?,
     primaryActionEnabled: Boolean,
@@ -408,6 +479,15 @@ private fun AlbumDetailHeader(
                             onToggleHidden()
                         }
                     )
+                    if (onSplitCollections != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.album_detail_split_collections)) },
+                            onClick = {
+                                dismiss()
+                                onSplitCollections()
+                            }
+                        )
+                    }
                 }
             }
 

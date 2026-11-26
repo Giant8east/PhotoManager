@@ -36,6 +36,13 @@
     <string name="tag_namespace_author">Artist</string>
     <string name="tag_namespace_event">Event</string>
     <string name="tag_namespace_other">Other</string>
+    <string name="album_detail_split_collections">Split into collection albums</string>
+    <string name="album_split_none_detected">No multi-collection files detected in this folder</string>
+    <string name="album_split_dialog_title">Split collections</string>
+    <string name="album_split_dialog_summary">Split into %1$d collection folders (%2$d images). %3$d unmatched images will stay in the original folder.</string>
+    <string name="album_split_include_single">Also split %1$d single-image collections</string>
+    <string name="album_split_confirm">Split</string>
+    <string name="album_split_success">Split %1$d collections (%2$d images moved)</string>
     <string name="album_detail_delete_title">Delete album?</string>
     <string name="album_detail_cancel">Cancel</string>
     <string name="album_detail_refresh_failed">Unable to refresh album</string>
