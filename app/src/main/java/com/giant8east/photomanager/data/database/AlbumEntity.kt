@@ -47,5 +47,11 @@ data class AlbumEntity(
     /** 局域网下载来源设备 ID；本地相册为 null。 */
     val remoteDeviceId: String? = null,
     /** 局域网下载来源相册 ID；本地相册为 null。 */
-    val remoteAlbumId: Long? = null
+    val remoteAlbumId: Long? = null,
+    /** 解析后的展示标题（剥离编号/作者/AI 标记）；空串时展示层回退 [name]。 */
+    val displayTitle: String = "",
+    /** 带音节边界符的离线全拼索引（如 `|peng|you|`），供智能搜索使用。 */
+    val searchPinyinFull: String = "",
+    /** 离线拼音首字母与连续字母数字索引（如 `py`、`c103py`），供缩写搜索使用。 */
+    val searchPinyinInitials: String = ""
 )

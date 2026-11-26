@@ -7,5 +7,7 @@ import androidx.room.Relation
 data class AlbumDetailRecord(
     @Embedded val album: AlbumEntity,
     @Relation(parentColumn = "id", entityColumn = "albumId")
-    val photos: List<PhotoEntity>
+    val photos: List<PhotoEntity>,
+    @Relation(parentColumn = "id", entityColumn = "albumId")
+    val tags: List<AlbumTagEntity> = emptyList()
 )

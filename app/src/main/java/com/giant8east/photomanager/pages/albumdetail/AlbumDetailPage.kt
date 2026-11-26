@@ -32,8 +32,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.imageLoader
 import coil.memory.MemoryCache
 import com.giant8east.photomanager.data.database.AlbumEntity
+import com.giant8east.photomanager.data.database.AlbumTagEntity
 import com.giant8east.photomanager.data.database.PhotoEntity
 import com.giant8east.photomanager.data.media.PhotoFormat
+import com.giant8east.photomanager.data.parse.AlbumNameParser
 import com.giant8east.photomanager.navigation.AppNavigator
 import com.giant8east.photomanager.navigation.LocalIsNavTransitioning
 import com.giant8east.photomanager.pages.common.AppLazyColumnScrollbar
@@ -63,6 +65,7 @@ private fun photoThumbnailCacheKey(thumbnailUri: String, modifiedAt: String?): S
 fun AlbumDetailPage(
     navigator: AppNavigator,
     album: AlbumEntity,
+    onTagClick: ((namespace: String, value: String) -> Unit)? = null,
     viewModel: AlbumDetailViewModel = hiltViewModel<AlbumDetailViewModel, AlbumDetailViewModel.Factory>(
         creationCallback = { it.create(album.id, album.albumPath) }
     )
@@ -77,6 +80,7 @@ fun AlbumDetailPage(
             onRefreshDirectory = viewModel::refreshDirectory,
             onToggleFavorite = viewModel::toggleFavorite,
             onToggleHidden = viewModel::toggleHidden,
+            onTagClick = onTagClick,
             onOpenViewer = { index ->
                 navigator.pushTo(useSafeArea = false) {
                     PhotoViewerPage(navigator, content.album.id, index)
@@ -101,6 +105,7 @@ internal fun AlbumDetailContent(
     onOpenViewer: (Int) -> Unit,
     actionsEnabled: Boolean = true,
     onToggleHidden: () -> Unit = {},
+    onTagClick: ((namespace: String, value: String) -> Unit)? = null,
     // 远端详情页可将左侧"收藏"按钮替换为"下载 / 已下载"按钮
     primaryActionLabel: String? = null,
     primaryActionEnabled: Boolean = actionsEnabled,
@@ -183,11 +188,13 @@ internal fun AlbumDetailContent(
                         item(key = "header") {
                             AlbumDetailHeader(
                                 album = currentAlbum,
+                                tags = content.tags,
                                 sourceLabel = sourceLabel,
                                 navigator = navigator,
                                 onRefreshDirectory = onRefreshDirectory,
                                 onToggleFavorite = onToggleFavorite,
                                 onToggleHidden = onToggleHidden,
+                                onTagClick = onTagClick,
                                 primaryActionLabel = primaryActionLabel,
                                 primaryActionEnabled = primaryActionEnabled,
                                 onPrimaryAction = onPrimaryAction,
@@ -262,14 +269,17 @@ private fun PhotoThumbnail(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AlbumDetailHeader(
     album: AlbumEntity,
+    tags: List<AlbumTagEntity>,
     sourceLabel: String,
     navigator: AppNavigator,
     onRefreshDirectory: ((Boolean) -> Unit) -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleHidden: () -> Unit,
+    onTagClick: ((namespace: String, value: String) -> Unit)?,
     primaryActionLabel: String?,
     primaryActionEnabled: Boolean,
     onPrimaryAction: (() -> Unit)?,
@@ -429,17 +439,106 @@ private fun AlbumDetailHeader(
 
     Column {
         DetailDivider()
-        Column(Modifier.fillMaxWidth().padding(16.dp)
-        ) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                stringResource(R.string.album_detail_no_tags),
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-                color = appColors.accentActionText,
-                style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
-            )
+        if (tags.isEmpty()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+            ) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.album_detail_no_tags),
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                    color = appColors.accentActionText,
+                    style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
+                )
+            }
+        } else {
+            AlbumDetailTagSection(tags = tags, onTagClick = onTagClick)
         }
         DetailDivider()
     }
     Spacer(Modifier.height(16.dp))
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AlbumDetailTagSection(
+    tags: List<AlbumTagEntity>,
+    onTagClick: ((namespace: String, value: String) -> Unit)?
+) {
+    // 固定命名空间展示顺序（对标 EhViewer：作者 → 活动 → 其他）
+    val order = listOf(
+        AlbumNameParser.NS_AUTHOR,
+        AlbumNameParser.NS_EVENT,
+        AlbumNameParser.NS_OTHER
+    )
+    val grouped = remember(tags) {
+        tags.groupBy { it.namespace }
+            .entries
+            .sortedBy { entry ->
+                val idx = order.indexOf(entry.key)
+                if (idx >= 0) idx else order.size
+            }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        for ((namespace, items) in grouped) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                val label = when (namespace) {
+                    AlbumNameParser.NS_AUTHOR -> stringResource(R.string.tag_namespace_author)
+                    AlbumNameParser.NS_EVENT -> stringResource(R.string.tag_namespace_event)
+                    AlbumNameParser.NS_OTHER -> stringResource(R.string.tag_namespace_other)
+                    else -> namespace
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = label,
+                        style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    for (tag in items) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+                                .then(
+                                    if (onTagClick != null) {
+                                        Modifier.clickable { onTagClick(tag.namespace, tag.value) }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = tag.value,
+                                style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

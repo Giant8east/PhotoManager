@@ -2,11 +2,12 @@
 package com.giant8east.photomanager.data.album
 
 import androidx.sqlite.db.SimpleSQLiteQuery
+import com.giant8east.photomanager.data.search.SearchQueryParser
 import com.giant8east.photomanager.model.AlbumQuery
 import com.giant8east.photomanager.model.AlbumSortField
 
 /**
- * 列名全部来自 [AlbumSortField] 枚举，用户输入只作为绑定参数进入 LIKE，
+ * 列名全部来自 [AlbumSortField] 枚举，用户输入只作为绑定参数进入 LIKE / EXISTS，
  * 因此不存在把外部字符串拼进 SQL 的路径。
  */
 object AlbumQueryBuilder {
@@ -18,14 +19,50 @@ object AlbumQueryBuilder {
         } else ""
         // 统一在查询构建边界归一化关键词，保证本地、远端与 HTTP 接口口径完全一致；
         // 有关键词时做全局搜索：忽略分组与收藏筛选，避免"明明有这个相册却搜不到"。
-        val keyword = query.keyword.trim()
-        val hasKeyword = keyword.isNotEmpty()
+        val parsed = SearchQueryParser.parse(query.keyword)
+        val hasKeyword = !parsed.isEmpty
         val whereClause: String
         val whereArgs: Array<Any?>
         when {
             hasKeyword -> {
-                whereClause = "name LIKE ? ESCAPE '\\' COLLATE NOCASE"
-                whereArgs = arrayOf(searchPattern(keyword))
+                val clauses = mutableListOf<String>()
+                val args = mutableListOf<Any?>()
+                // 精准 Tag 过滤（对标 EhViewer namespace:"value"，命中 album_tags 联合索引）
+                for (tag in parsed.tagFilters) {
+                    clauses += """
+                        EXISTS (
+                            SELECT 1 FROM album_tags
+                            WHERE album_tags.albumId = albums.id
+                              AND album_tags.namespace = ? COLLATE NOCASE
+                              AND album_tags.value = ? COLLATE NOCASE
+                        )
+                    """.trimIndent()
+                    args += tag.namespace
+                    args += tag.value
+                }
+                if (parsed.freeText.isNotEmpty()) {
+                    val lowerFree = parsed.freeText.lowercase()
+                    val escapedLower = escapeLike(lowerFree)
+                    val freeClauses = mutableListOf(
+                        "name LIKE ? ESCAPE '\\' COLLATE NOCASE",
+                        "displayTitle LIKE ? ESCAPE '\\' COLLATE NOCASE",
+                        // 锚定音节边界 '|'：搜 peng 命中 |peng，不误中跨字片段
+                        "searchPinyinFull LIKE ? ESCAPE '\\'",
+                        "searchPinyinInitials LIKE ? ESCAPE '\\'"
+                    )
+                    args += searchPattern(parsed.freeText)
+                    args += searchPattern(parsed.freeText)
+                    args += "%|$escapedLower%"
+                    args += "%$escapedLower%"
+                    // 连续多音节全拼（如 pengyou）：仅当 >= 4 个纯字母数字字符时补充去边界匹配
+                    if (lowerFree.length >= 4 && lowerFree.all { it in 'a'..'z' || it in '0'..'9' }) {
+                        freeClauses += "REPLACE(searchPinyinFull, '|', '') LIKE ? ESCAPE '\\'"
+                        args += "%$escapedLower%"
+                    }
+                    clauses += "(${freeClauses.joinToString(" OR ")})"
+                }
+                whereClause = clauses.joinToString(" AND ")
+                whereArgs = args.toTypedArray()
             }
             // 收藏视图跨分组，不再叠加分组条件。
             query.favoritesOnly -> {

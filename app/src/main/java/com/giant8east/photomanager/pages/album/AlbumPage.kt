@@ -164,7 +164,14 @@ internal fun AlbumPage(
                                     reorderEnabled = viewModel.searchInput.isBlank(),
                                     dragState = dragState,
                                     onToggleFavorite = viewModel::toggleFavorite,
-                                    onReorderBlocked = viewModel::notifyReorderBlocked
+                                    onReorderBlocked = viewModel::notifyReorderBlocked,
+                                    onTagClick = { namespace, value ->
+                                        viewModel.onSearchInputChange(
+                                            com.giant8east.photomanager.data.search.SearchQueryParser
+                                                .formatTagToken(namespace, value)
+                                        )
+                                        navigator.pop()
+                                    }
                                 )
                             }
                             if (content.albums.isEmpty()) {
@@ -209,7 +216,8 @@ private fun AlbumList(
     reorderEnabled: Boolean,
     dragState: AlbumDragState,
     onToggleFavorite: (AlbumEntity) -> Unit,
-    onReorderBlocked: () -> Unit
+    onReorderBlocked: () -> Unit,
+    onTagClick: (namespace: String, value: String) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     LaunchedEffect(albums) { dragState.onAlbumsChanged(albums) }
@@ -258,7 +266,8 @@ private fun AlbumList(
                         onToggleFavorite = onToggleFavorite,
                         dragHandleModifier = dragHandleModifier,
                         reorderEnabled = reorderEnabled,
-                        onReorderBlocked = onReorderBlocked
+                        onReorderBlocked = onReorderBlocked,
+                        onTagClick = onTagClick
                     )
                 }
             }

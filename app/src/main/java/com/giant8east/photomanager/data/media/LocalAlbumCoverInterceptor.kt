@@ -2,6 +2,7 @@
 package com.giant8east.photomanager.data.media
 
 import coil.intercept.Interceptor
+import coil.request.ErrorResult
 import coil.request.ImageResult
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -19,7 +20,7 @@ class LocalAlbumCoverInterceptor : Interceptor {
         // Coil 拦截器默认运行在 Main.immediate，文件系统存在性与修改时间检查必须在 IO 线程执行
         val thumbInfo = withContext(Dispatchers.IO) {
             val candidate = File(albumPath, ThumbGenerator.THUMB_FILE_NAME)
-            if (candidate.isFile) Pair(candidate, candidate.lastModified()) else null
+            if (candidate.isFile && candidate.length() > 0L) Pair(candidate, candidate.lastModified()) else null
         }
         if (thumbInfo == null) {
             resolvedCacheKeys.remove(albumPath)
@@ -32,7 +33,13 @@ class LocalAlbumCoverInterceptor : Interceptor {
             .data(thumb)
             .memoryCacheKey(cacheKey)
             .build()
-        return chain.proceed(updated)
+        val result = chain.proceed(updated)
+        // 触发：.thumb 损坏或被截断时解码返回 ErrorResult，回退加载原图 coverPath 避免列表降级为默认图标
+        if (result is ErrorResult) {
+            resolvedCacheKeys.remove(albumPath)
+            return chain.proceed(request)
+        }
+        return result
     }
 
     // 等价于静态常量容器，统一请求参数键名并记录最近解析的 .thumb 内存缓存键供详情头图复用

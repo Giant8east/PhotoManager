@@ -9,13 +9,17 @@ import coil.ImageLoaderFactory
 import coil.decode.ImageDecoderDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.giant8east.photomanager.data.album.AlbumMetadataBackfiller
 import com.giant8east.photomanager.data.media.LocalAlbumCoverInterceptor
 import com.giant8east.photomanager.lan.client.LanHttp
 import com.giant8east.photomanager.lan.client.MdnsBrowser
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 @HiltAndroidApp
 class PhotoManagerApplication : Application(), ImageLoaderFactory {
@@ -27,8 +31,15 @@ class PhotoManagerApplication : Application(), ImageLoaderFactory {
     @Inject
     lateinit var mdnsBrowser: MdnsBrowser
 
+    /** 存量相册拼音索引与标签回填器：升级到 v14 后在后台补齐一次。 */
+    @Inject
+    lateinit var metadataBackfiller: AlbumMetadataBackfiller
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
+        appScope.launch { metadataBackfiller.backfillIfNeeded() }
         // 设备发现跟着"整个应用在不在前台"走，不跟页面走：
         // 用户在浏览别人相册时也还在听，对端关掉共享能立刻反映到列表。
         // 用 ProcessLifecycleOwner 而不是 Activity 回调：转屏、页面重建不会造成 stop→start 抖动。

@@ -43,6 +43,7 @@ internal fun LocalAlbumCard(
     dragHandleModifier: Modifier,
     reorderEnabled: Boolean,
     onReorderBlocked: () -> Unit,
+    onTagClick: ((namespace: String, value: String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -50,7 +51,7 @@ internal fun LocalAlbumCard(
         Formatter.formatFileSize(context, album.totalSizeBytes)
     }
     AlbumCardFrame(
-        title = album.name,
+        title = album.displayTitle.ifEmpty { album.name },
         coverUri = album.coverPath,
         localAlbumPath = album.albumPath,
         coverVersionKey = album.modifiedAt,
@@ -59,7 +60,7 @@ internal fun LocalAlbumCard(
             if (selection.isSelectionMode) {
                 selection.toggle(album.id)
             } else {
-                navigator.pushTo { AlbumDetailPage(navigator, album) }
+                navigator.pushTo { AlbumDetailPage(navigator, album, onTagClick = onTagClick) }
             }
         },
         onLongClick = { selection.enter(album.id) },

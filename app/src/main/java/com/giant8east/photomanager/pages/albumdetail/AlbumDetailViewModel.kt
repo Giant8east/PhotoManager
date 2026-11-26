@@ -16,6 +16,7 @@ import com.giant8east.photomanager.data.album.AlbumData
 import com.giant8east.photomanager.data.album.AlbumSyncData
 import com.giant8east.photomanager.data.album.RefreshAlbumResult
 import com.giant8east.photomanager.data.database.AlbumEntity
+import com.giant8east.photomanager.data.database.AlbumTagEntity
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -57,7 +58,7 @@ class AlbumDetailViewModel @AssistedInject constructor(
                             canRetry = true
                         )
                         else -> PageState.Content(
-                            AlbumDetailUiState(detail.album, detail.photos)
+                            AlbumDetailUiState(detail.album, detail.photos, detail.tags)
                         )
                     }
                 }.collect { state = it }
@@ -141,4 +142,8 @@ class AlbumDetailViewModel @AssistedInject constructor(
     }
 }
 
-data class AlbumDetailUiState(val album: AlbumEntity, val photos: List<PhotoEntity>)
+data class AlbumDetailUiState(
+    val album: AlbumEntity,
+    val photos: List<PhotoEntity>,
+    val tags: List<AlbumTagEntity> = emptyList()
+)

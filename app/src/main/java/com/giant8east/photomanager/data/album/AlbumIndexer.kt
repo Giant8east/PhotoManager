@@ -3,11 +3,14 @@ package com.giant8east.photomanager.data.album
 
 import androidx.room.withTransaction
 import com.giant8east.photomanager.data.database.AlbumEntity
+import com.giant8east.photomanager.data.database.AlbumTagEntity
 import com.giant8east.photomanager.data.database.PhotoDatabase
 import com.giant8east.photomanager.data.database.PhotoEntity
 import com.giant8east.photomanager.data.media.ThumbGenerator
+import com.giant8east.photomanager.data.parse.AlbumNameParser
 import com.giant8east.photomanager.data.scan.DirectoryScanner
 import com.giant8east.photomanager.data.scan.ScannedAlbum
+import com.giant8east.photomanager.data.search.PinyinIndexBuilder
 import com.giant8east.photomanager.util.LocalPaths
 import java.io.File
 import javax.inject.Inject
@@ -24,7 +27,8 @@ import kotlinx.coroutines.withContext
 class AlbumIndexer @Inject constructor(
     private val database: PhotoDatabase,
     private val directoryScanner: DirectoryScanner,
-    private val thumbGenerator: ThumbGenerator
+    private val thumbGenerator: ThumbGenerator,
+    private val pinyinIndexBuilder: PinyinIndexBuilder
 ) {
     /**
      * 扫描单个文件夹并写库；返回这一层是否还有图片，也就是它自己算不算一个相册。
@@ -101,8 +105,13 @@ class AlbumIndexer @Inject constructor(
         }
     }
 
-    /** 新相册由数据库生成 ID，再用该 ID 关联图片。 */
+    /** 新相册由数据库生成 ID，再用该 ID 关联图片与结构化标签。 */
     private suspend fun insertScannedAlbum(scanned: ScannedAlbum) {
+        val parentDirName = File(scanned.path).parentFile?.name
+        val parsed = AlbumNameParser.parse(scanned.name, parentDirName = parentDirName)
+        val tagValues = parsed.tags.map { it.value }.toTypedArray()
+        val pinyin = pinyinIndexBuilder.build(scanned.name, parsed.displayTitle, *tagValues)
+
         val albumId = database.albumDao().insertAlbum(
             AlbumEntity(
                 name = scanned.name,
@@ -112,10 +121,15 @@ class AlbumIndexer @Inject constructor(
                 coverPath = scanned.photos.first().contentUri,
                 totalSizeBytes = scanned.totalSizeBytes,
                 sortOrder = System.currentTimeMillis(),
-                isHidden = scanned.isHidden
+                isHidden = scanned.isHidden,
+                displayTitle = parsed.displayTitle,
+                searchPinyinFull = pinyin.full,
+                searchPinyinInitials = pinyin.initials
             )
         )
         database.photoDao().insertPhotos(scanned.photos.map { it.copy(albumId = albumId) })
+        val tags = parsed.tags.map { AlbumTagEntity(albumId = albumId, namespace = it.namespace, value = it.value) }
+        database.albumTagDao().replaceTagsForAlbum(albumId, tags)
     }
 
     /** 按唯一文件路径差分同步图片记录（新增插入、缺失删除、变更更新），并按锚点对齐阅读进度。 */
@@ -148,6 +162,11 @@ class AlbumIndexer @Inject constructor(
             scanned = scanned.photos,
             oldIndex = existing.lastViewedPhotoIndex
         )
+        val parentDirName = File(scanned.path).parentFile?.name
+        val parsed = AlbumNameParser.parse(scanned.name, parentDirName = parentDirName)
+        val tagValues = parsed.tags.map { it.value }.toTypedArray()
+        val pinyin = pinyinIndexBuilder.build(scanned.name, parsed.displayTitle, *tagValues)
+
         val updatedAlbum = existing.copy(
             name = scanned.name,
             modifiedAt = scanned.modifiedAt,
@@ -155,11 +174,16 @@ class AlbumIndexer @Inject constructor(
             coverPath = scanned.photos.first().contentUri,
             totalSizeBytes = scanned.totalSizeBytes,
             lastViewedPhotoIndex = updatedProgress,
-            isHidden = scanned.isHidden
+            isHidden = scanned.isHidden,
+            displayTitle = parsed.displayTitle,
+            searchPinyinFull = pinyin.full,
+            searchPinyinInitials = pinyin.initials
         )
         if (updatedAlbum != existing) {
             database.albumDao().updateAlbums(listOf(updatedAlbum))
         }
+        val tags = parsed.tags.map { AlbumTagEntity(albumId = existing.id, namespace = it.namespace, value = it.value) }
+        database.albumTagDao().replaceTagsForAlbum(existing.id, tags)
     }
 
     private companion object {

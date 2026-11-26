@@ -4,10 +4,13 @@ package com.giant8east.photomanager.di
 import android.content.Context
 import androidx.room.Room
 import com.giant8east.photomanager.data.database.AlbumDao
+import com.giant8east.photomanager.data.database.AlbumTagDao
 import com.giant8east.photomanager.data.database.AllowedDeviceDao
 import com.giant8east.photomanager.data.database.GroupDao
 import com.giant8east.photomanager.data.database.PhotoDao
 import com.giant8east.photomanager.data.database.PhotoDatabase
+import com.giant8east.photomanager.data.search.IcuPinyinConverter
+import com.giant8east.photomanager.data.search.PinyinConverter
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -26,7 +29,9 @@ object DatabaseModule {
         context,
         PhotoDatabase::class.java,
         "photo_manager.db"
-    ).build()
+    )
+        .addMigrations(PhotoDatabase.MIGRATION_13_14)
+        .build()
 
     @Provides
     fun provideAlbumDao(database: PhotoDatabase): AlbumDao = database.albumDao()
@@ -39,4 +44,11 @@ object DatabaseModule {
 
     @Provides
     fun provideAllowedDeviceDao(database: PhotoDatabase): AllowedDeviceDao = database.allowedDeviceDao()
+
+    @Provides
+    fun provideAlbumTagDao(database: PhotoDatabase): AlbumTagDao = database.albumTagDao()
+
+    @Provides
+    @Singleton
+    fun providePinyinConverter(converter: IcuPinyinConverter): PinyinConverter = converter
 }
