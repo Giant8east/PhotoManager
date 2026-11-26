@@ -153,7 +153,12 @@ class AlbumIndexer @Inject constructor(
             )
         }
 
-        if (removedIds.isNotEmpty()) photoDao.deletePhotosByIds(removedIds)
+        if (removedIds.isNotEmpty()) {
+            // SQLite IN 语句单次最多 999 个绑定参数，按 500 分批删除避免大相册批量删图超限
+            for (batch in removedIds.chunked(500)) {
+                photoDao.deletePhotosByIds(batch)
+            }
+        }
         if (modifiedPhotos.isNotEmpty()) photoDao.updatePhotos(modifiedPhotos)
         if (addedPhotos.isNotEmpty()) photoDao.insertPhotos(addedPhotos)
 

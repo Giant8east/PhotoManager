@@ -85,7 +85,10 @@ class AlbumData @Inject constructor(
                 }
             }
         }
-        albumDao.updateAlbumsHidden(albums.map { it.id }, hidden)
+        // 触发：一次选中 1680 个相册隐藏时超出 SQLite 999 个绑定参数上限（too many SQL variables），按 500 分批更新
+        for (batch in albums.map { it.id }.chunked(SQLITE_IN_BATCH_SIZE)) {
+            albumDao.updateAlbumsHidden(batch, hidden)
+        }
         if (pathsToScan.isNotEmpty()) {
             MediaScannerConnection.scanFile(context, pathsToScan.toTypedArray(), null, null)
         }
@@ -130,5 +133,6 @@ class AlbumData @Inject constructor(
 
     private companion object {
         const val NO_MEDIA_FILE_NAME = ".nomedia"
+        const val SQLITE_IN_BATCH_SIZE = 500
     }
 }
