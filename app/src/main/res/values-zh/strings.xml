@@ -36,6 +36,16 @@
     <string name="album_split_include_single">同时拆分 %1$d 个仅含 1 张图的合集</string>
     <string name="album_split_confirm">开始拆分</string>
     <string name="album_split_success">已拆分 %1$d 个合集（移动 %2$d 张图片）</string>
+    <string name="album_batch_split_analyzing">正在分析 %1$d / %2$d 个相册…</string>
+    <string name="album_batch_split_summary">将拆分 %1$d 个相册为 %2$d 个合集子目录（移动 %3$d 张图片），%4$d 张未匹配图片保留在原目录。</string>
+    <string name="album_batch_split_skipped">另有 %1$d 个选中相册未检测到可拆分文件，将自动跳过。</string>
+    <string name="album_batch_split_progress_current">正在拆分：%1$s</string>
+    <string name="album_batch_split_progress_albums">已完成 %1$d / %2$d 个相册</string>
+    <string name="album_split_progress_collections">已完成 %1$d / %2$d 个合集</string>
+    <string name="album_split_progress_files">已拆分 %1$d 个合集 · 已移动 %2$d 张图片</string>
+    <string name="album_split_progress_failed">%1$d 个文件移动失败</string>
+    <string name="album_batch_split_success">已拆分 %1$d 个相册为 %2$d 个合集（移动 %3$d 张图片）</string>
+    <string name="album_batch_split_partial">已拆分 %1$d 个合集（移动 %2$d 张图片），%3$d 个文件移动失败。</string>
     <string name="album_detail_photo_index">%1$d</string>
     <string name="album_detail_progress">%1$d/%2$dP</string>
     <string name="album_detail_read">阅读</string>

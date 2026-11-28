@@ -44,11 +44,12 @@ class CollectionSplitter @Inject constructor(
      */
     suspend fun splitAlbum(
         plan: CollectionSplitPlan,
-        includeSinglePage: Boolean
+        includeSinglePage: Boolean,
+        onCollectionProgress: (completedCollections: Int, movedFiles: Int, failedFiles: Int) -> Unit = { _, _, _ -> }
     ): CollectionSplitResult = withContext(Dispatchers.IO) {
         val parentPath = LocalPaths.normalize(plan.albumPath)
         val originalAlbum = database.albumDao().queryAlbumByPath(parentPath)
-        val moveSummary = moveFiles(File(parentPath), plan, includeSinglePage)
+        val moveSummary = moveFiles(File(parentPath), plan, includeSinglePage, onCollectionProgress)
 
         // 先高优重扫所有新子目录与原目录，确保 Room 与磁盘完全对齐（并自动继承父目录作者标签）
         val childHandles = moveSummary.createdDirectories.map { childPath ->
@@ -95,7 +96,8 @@ class CollectionSplitter @Inject constructor(
         internal fun moveFiles(
             parentDir: File,
             plan: CollectionSplitPlan,
-            includeSinglePage: Boolean
+            includeSinglePage: Boolean,
+            onCollectionProgress: (completedCollections: Int, movedFiles: Int, failedFiles: Int) -> Unit = { _, _, _ -> }
         ): FileMoveSummary {
             val selected = plan.selectedGroups(includeSinglePage)
             val createdDirs = mutableListOf<String>()
@@ -108,6 +110,7 @@ class CollectionSplitter @Inject constructor(
                 if (!targetDir.isDirectory && !targetDir.mkdirs()) {
                     Log.e(TAG, "Failed to create split directory: ${targetDir.path}")
                     failedFiles += group.files.size
+                    onCollectionProgress(createdDirs.size, movedFiles, failedFiles)
                     continue
                 }
                 createdDirs += LocalPaths.normalize(targetDir.path)
@@ -127,6 +130,7 @@ class CollectionSplitter @Inject constructor(
                         Log.e(TAG, "Failed to move ${source.path} -> ${destination.path}", error)
                     }
                 }
+                onCollectionProgress(createdDirs.size, movedFiles, failedFiles)
             }
 
             // 原目录拆分后首图可能已移走，删掉旧 .thumb 让后续扫描按需重建

@@ -20,6 +20,7 @@ internal fun AlbumTopBar(
     actionsEnabled: Boolean,
     onSortClick: () -> Unit,
     onOpenSettings: () -> Unit,
+    onFocusChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val iconTint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -29,6 +30,7 @@ internal fun AlbumTopBar(
         onSearchInputChange = onSearchInputChange,
         modifier = modifier,
         enabled = actionsEnabled,
+        onFocusChanged = onFocusChanged,
         leadingContent = {
             IconButton(enabled = actionsEnabled, onClick = onSortClick) {
                 Icon(

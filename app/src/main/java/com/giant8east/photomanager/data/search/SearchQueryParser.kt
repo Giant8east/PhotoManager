@@ -54,4 +54,44 @@ object SearchQueryParser {
             "$namespace:$trimmed"
         }
     }
+
+    /**
+     * 提取搜索框末尾正在输入的关键词，对齐 EhViewer `SearchBar.updateSuggestions`：
+     * - 末尾为空格或空串时不提示；
+     * - 若末尾正在输入 `author:xxx`（未闭合引号），提取冒号后的前缀继续提示作者；
+     * - 否则从右往左收集最后一个未带冒号的自由词。
+     */
+    fun extractSuggestionKeyword(rawInput: String): String {
+        if (rawInput.isBlank() || rawInput.last().isWhitespace()) return ""
+        val tokens = rawInput.split(' ').filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return ""
+        val last = tokens.last()
+        if (last.startsWith("author:", ignoreCase = true) && !last.endsWith("\"")) {
+            return last.substringAfter(':').trimStart('"').trim()
+        }
+        val collected = ArrayDeque<String>()
+        for (i in tokens.lastIndex downTo 0) {
+            if (tokens[i].contains(':')) break
+            collected.addFirst(tokens[i])
+        }
+        return collected.joinToString(" ").trim()
+    }
+
+    /** 将搜索框末尾正在输入的片段替换为标准标签语法，保留前面已选的标签。 */
+    fun replaceTrailingWithTag(rawInput: String, namespace: String, value: String): String {
+        val tagToken = formatTagToken(namespace, value)
+        val tokens = rawInput.trim().split(' ').filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return tagToken
+        val keepEnd = if (tokens.last().startsWith("author:", ignoreCase = true)) {
+            tokens.lastIndex
+        } else {
+            var idx = tokens.size
+            while (idx > 0 && !tokens[idx - 1].contains(':')) {
+                idx--
+            }
+            idx
+        }
+        if (keepEnd == 0) return tagToken
+        return tokens.subList(0, keepEnd).joinToString(" ") + " " + tagToken
+    }
 }

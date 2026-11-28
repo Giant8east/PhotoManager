@@ -14,12 +14,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -271,5 +273,222 @@ internal fun AlbumSaveOrderDialog(
             stringResource(R.string.album_save_order_message),
             style = MaterialTheme.typography.bodyLarge.copy(letterSpacing = 0.sp)
         )
+    }
+}
+
+/** 多选相册的批量拆分弹窗：只读预览 → 进度执行 → 结果提示。 */
+@Composable
+internal fun AlbumSplitDialog(
+    selection: AlbumSelectionState,
+    viewModel: AlbumViewModel = hiltViewModel()
+) {
+    val context = LocalContext.current
+    val dialogs = LocalDialogStack.current
+    val splitState = viewModel.batchSplitState
+    var includeSinglePage by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        viewModel.analyzeBatchSplit(selection.selectedIds)
+    }
+    DisposableEffect(Unit) {
+        onDispose { viewModel.resetBatchSplit() }
+    }
+
+    LaunchedEffect(splitState) {
+        when (splitState) {
+            is BatchSplitState.Empty -> {
+                Toast.makeText(context, R.string.album_split_none_detected, Toast.LENGTH_SHORT).show()
+                dialogs.pop()
+            }
+            is BatchSplitState.Done -> {
+                if (splitState.failedFiles == 0) {
+                    selection.clear()
+                    val msg = context.getString(
+                        R.string.album_batch_split_success,
+                        splitState.splitAlbums,
+                        splitState.splitCollections,
+                        splitState.movedFiles
+                    )
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    dialogs.pop()
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    when (splitState) {
+        is BatchSplitState.Idle,
+        is BatchSplitState.Empty -> Unit
+        is BatchSplitState.Analyzing -> {
+            AppDialog(
+                title = stringResource(R.string.album_split_dialog_title),
+                dismissible = false
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Text(
+                        stringResource(
+                            R.string.album_batch_split_analyzing,
+                            splitState.analyzedAlbums,
+                            splitState.totalSelected
+                        ),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+            }
+        }
+        is BatchSplitState.Preview -> {
+            val targetAlbums = splitState.splittableAlbumCount(includeSinglePage)
+            val totalCollections = splitState.totalCollections(includeSinglePage)
+            val totalFiles = splitState.totalFiles(includeSinglePage)
+            AppDialog(
+                title = stringResource(R.string.album_split_dialog_title),
+                buttons = { close ->
+                    TextButton(
+                        onClick = close,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    ) {
+                        Text(stringResource(R.string.album_cancel))
+                    }
+                    TextButton(
+                        onClick = { viewModel.confirmBatchSplit(includeSinglePage) },
+                        enabled = totalCollections > 0,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = appColors.actionText
+                        )
+                    ) {
+                        Text(stringResource(R.string.album_split_confirm))
+                    }
+                }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        stringResource(
+                            R.string.album_batch_split_summary,
+                            targetAlbums,
+                            totalCollections,
+                            totalFiles,
+                            splitState.unmatchedCount
+                        ),
+                        style = MaterialTheme.typography.bodyLarge.copy(letterSpacing = 0.sp)
+                    )
+                    if (splitState.skippedAlbums > 0) {
+                        Text(
+                            stringResource(R.string.album_batch_split_skipped, splitState.skippedAlbums),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (splitState.singlePageCount > 0) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { includeSinglePage = !includeSinglePage },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Checkbox(
+                                checked = includeSinglePage,
+                                onCheckedChange = { includeSinglePage = it }
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.album_split_include_single,
+                                    splitState.singlePageCount
+                                ),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        is BatchSplitState.Running -> {
+            AppDialog(
+                title = stringResource(R.string.album_split_dialog_title),
+                dismissible = false
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(
+                            R.string.album_batch_split_progress_current,
+                            splitState.currentAlbumName
+                        ),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            stringResource(
+                                R.string.album_batch_split_progress_albums,
+                                splitState.completedAlbums,
+                                splitState.totalAlbums
+                            )
+                        )
+                    }
+                    Text(
+                        stringResource(
+                            R.string.album_split_progress_files,
+                            splitState.splitCollections,
+                            splitState.movedFiles
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (splitState.failedFiles > 0) {
+                        Text(
+                            stringResource(R.string.album_split_progress_failed, splitState.failedFiles),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
+        is BatchSplitState.Done -> {
+            // 仅在有部分文件移动失败时停留弹窗展示汇总；全部成功已在 LaunchedEffect 中自动关闭
+            if (splitState.failedFiles > 0) {
+                AppDialog(
+                    title = stringResource(R.string.album_split_dialog_title),
+                    buttons = { _ ->
+                        TextButton(
+                            onClick = {
+                                selection.clear()
+                                dialogs.pop()
+                            },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = appColors.actionText
+                            )
+                        ) {
+                            Text(stringResource(R.string.album_confirm))
+                        }
+                    }
+                ) {
+                    Text(
+                        stringResource(
+                            R.string.album_batch_split_partial,
+                            splitState.splitCollections,
+                            splitState.movedFiles,
+                            splitState.failedFiles
+                        ),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
     }
 }

@@ -46,8 +46,9 @@ class AlbumDetailViewModel @AssistedInject constructor(
         private set
     var splitPreview by mutableStateOf<CollectionSplitPlan?>(null)
         private set
-    var isSplitting by mutableStateOf(false)
+    var splitProgress by mutableStateOf<SingleSplitProgress?>(null)
         private set
+    val isSplitting: Boolean get() = splitProgress != null
     private var loadJob: Job? = null
     private var refreshJob: Job? = null
 
@@ -152,7 +153,7 @@ class AlbumDetailViewModel @AssistedInject constructor(
         viewModelScope.launch {
             try {
                 val plan = splitAnalyzer.analyze(albumPath)
-                if (plan == null || plan.groups.size < 2) {
+                if (plan == null || !plan.isSplittable) {
                     Toast.makeText(context, R.string.album_split_none_detected, Toast.LENGTH_SHORT).show()
                 } else {
                     splitPreview = plan
@@ -174,10 +175,27 @@ class AlbumDetailViewModel @AssistedInject constructor(
     fun confirmSplitCollections(includeSinglePage: Boolean, onCompleted: (Boolean) -> Unit) {
         val plan = splitPreview ?: return
         if (isSplitting) return
-        isSplitting = true
+        val totalCollections = plan.selectedGroups(includeSinglePage).size
+        splitProgress = SingleSplitProgress(
+            completedCollections = 0,
+            totalCollections = totalCollections,
+            movedFiles = 0,
+            failedFiles = 0
+        )
         viewModelScope.launch {
             try {
-                val result = collectionSplitter.splitAlbum(plan, includeSinglePage)
+                val result = collectionSplitter.splitAlbum(
+                    plan = plan,
+                    includeSinglePage = includeSinglePage,
+                    onCollectionProgress = { doneCols, doneFiles, doneFailed ->
+                        splitProgress = SingleSplitProgress(
+                            completedCollections = doneCols,
+                            totalCollections = totalCollections,
+                            movedFiles = doneFiles,
+                            failedFiles = doneFailed
+                        )
+                    }
+                )
                 splitPreview = null
                 val message = context.getString(
                     R.string.album_split_success,
@@ -192,7 +210,7 @@ class AlbumDetailViewModel @AssistedInject constructor(
                 Log.w(TAG, "Failed to split collections for $albumPath", error)
                 Toast.makeText(context, R.string.album_operation_failed, Toast.LENGTH_SHORT).show()
             } finally {
-                isSplitting = false
+                splitProgress = null
             }
         }
     }
@@ -201,6 +219,13 @@ class AlbumDetailViewModel @AssistedInject constructor(
         const val TAG = "AlbumDetailViewModel"
     }
 }
+
+data class SingleSplitProgress(
+    val completedCollections: Int,
+    val totalCollections: Int,
+    val movedFiles: Int,
+    val failedFiles: Int
+)
 
 data class AlbumDetailUiState(
     val album: AlbumEntity,

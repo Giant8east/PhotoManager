@@ -17,7 +17,8 @@ class CollectionSplitterTest {
 
     @Test
     fun analyzesAndMovesMultiPageCollectionsIdempotentlyWithoutLosingFiles() = runBlocking {
-        val artistDir = tempFolder.newFolder("12345_画师A")
+        val aiRoot = tempFolder.newFolder("ShaftImages-AI")
+        val artistDir = File(aiRoot, "12345_画师A").apply { mkdirs() }
         // 合集 1（3 张）
         File(artistDir, "Summer_Beach_1001_p00.png").writeText("a0")
         File(artistDir, "Summer_Beach_1001_p01.png").writeText("a1")
@@ -34,11 +35,13 @@ class CollectionSplitterTest {
         val analyzer = CollectionSplitAnalyzer()
         val plan = analyzer.analyze(artistDir.path)!!
         assertEquals("画师A", plan.artistName)
+        assertTrue(plan.isAiDirectory)
+        assertTrue(plan.isSplittable)
         assertEquals(3, plan.groups.size)
         assertEquals(1, plan.singlePageGroupCount)
         assertEquals(1, plan.unmatchedCount)
 
-        // 默认不拆单图合集：拆出 2 个子目录、移动 5 张图，单图与散图保留在原目录，旧 .thumb 被清掉
+        // 默认不拆单图合集：拆出 2 个标准格式子目录（带作者与 AI 标记）、移动 5 张图
         val firstRun = CollectionSplitter.moveFiles(artistDir, plan, includeSinglePage = false)
         assertEquals(2, firstRun.createdDirectories.size)
         assertEquals(5, firstRun.movedFiles)
@@ -46,8 +49,8 @@ class CollectionSplitterTest {
         assertFalse(File(artistDir, ThumbGenerator.THUMB_FILE_NAME).exists())
         assertTrue(File(artistDir, "Solo_1003_p0.webp").isFile)
         assertTrue(File(artistDir, "loose_note.png").isFile)
-        assertEquals(3, File(artistDir, "1001_Summer_Beach").listFiles()?.size)
-        assertEquals(2, File(artistDir, "1002_Night_City").listFiles()?.size)
+        assertEquals(3, File(artistDir, "1001-[画师A] Summer_Beach [AI Generated]").listFiles()?.size)
+        assertEquals(2, File(artistDir, "1002-[画师A] Night_City [AI Generated]").listFiles()?.size)
 
         // 幂等重跑：目标目录和文件均已存在，不再移动也不覆盖、不报错
         val secondRun = CollectionSplitter.moveFiles(artistDir, plan, includeSinglePage = false)

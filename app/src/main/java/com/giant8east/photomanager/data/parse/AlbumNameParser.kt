@@ -25,9 +25,12 @@ object AlbumNameParser {
     const val TAG_AI_GENERATED = "AI Generated"
 
     private val LEADING_ID_REGEX = Regex("""^(\d+)[-_]+\s*""")
-    private val AI_TAG_REGEX = Regex("""[\[\(（【]\s*AI\s*Generated\s*[\]\)）】]""", RegexOption.IGNORE_CASE)
-    private val LEADING_EVENT_REGEX = Regex("""^\(([^)]+)\)\s*""")
-    private val LEADING_BRACKET_REGEX = Regex("""^\[([^\]]+)\]\s*""")
+    private val AI_TAG_REGEX = Regex("""[\[\(（【［]\s*AI\s*Generated\s*[\]\)）】］]""", RegexOption.IGNORE_CASE)
+    private val LEADING_EVENT_REGEX = Regex("""^[\(（]([^\)）]+)[\)）]\s*""")
+    // 兼容半角 [...] 与全角 【...】 / ［...］
+    private val LEADING_BRACKET_REGEX = Regex("""^[\[\【［]([^\]\】］]+)[\]\】］]\s*""")
+    // 无括号作者兜底：`作者名称 - 实际标题`（要求连接符两侧有空白，避免误拆标题内的连字符）
+    private val AUTHOR_DASH_TITLE_REGEX = Regex("""^(.+?)\s+[-－—]\s+(.+)$""")
     private val MULTI_SPACE_REGEX = Regex("""\s+""")
 
     /** 常见非作者属性标签黑名单（小写比对），避免将语言/版本/去码标记误判为作者。 */
@@ -65,12 +68,16 @@ object AlbumNameParser {
             )
         }
 
-        // 先识别「数字编号_名称」格式（不含方括号作者/AI 标记）：
+        // 先识别「数字编号_名称」格式（不含方括号作者、AI 标记或 `作者 - 标题` 分隔）：
         // 若父目录本身已是「数字编号_作者名」画师目录，则当前子目录是拆出来的「合集id_合集名」，
         // 作者必须继承父目录的作者名，不能把合集名误判为作者。
         val parentArtist = parentDirName?.let(CollectionFileNameParser::parseArtistDirectory)
         val selfNumericDir = CollectionFileNameParser.parseArtistDirectory(trimmedRaw)
-        if (selfNumericDir != null && !trimmedRaw.contains('[') && !AI_TAG_REGEX.containsMatchIn(trimmedRaw)) {
+        val hasStructuredAuthorHint = trimmedRaw.contains('[') ||
+            trimmedRaw.contains('【') ||
+            trimmedRaw.contains('［') ||
+            AUTHOR_DASH_TITLE_REGEX.containsMatchIn(trimmedRaw)
+        if (selfNumericDir != null && !hasStructuredAuthorHint && !AI_TAG_REGEX.containsMatchIn(trimmedRaw)) {
             val resolvedAuthor = parentArtist?.artistName ?: selfNumericDir.artistName
             val tags = listOf(ParsedTag(NS_AUTHOR, resolvedAuthor))
             return ParsedAlbumName(
@@ -110,7 +117,7 @@ object AlbumNameParser {
             }
         }
 
-        // 第 4 步：提取开头的作者方括号（带非作者黑名单过滤）
+        // 第 4 步：提取开头的作者方括号（带非作者黑名单过滤）；无括号时再尝试 `作者 - 标题` 格式
         var author: String? = null
         val authorMatch = LEADING_BRACKET_REGEX.find(rest)
         if (authorMatch != null) {
@@ -118,6 +125,19 @@ object AlbumNameParser {
             if (candidate.isNotEmpty() && candidate.lowercase() !in NON_AUTHOR_TAGS) {
                 author = candidate
                 rest = rest.substring(authorMatch.range.last + 1).trimStart()
+            }
+        } else {
+            val dashMatch = AUTHOR_DASH_TITLE_REGEX.matchEntire(rest)
+            if (dashMatch != null) {
+                val candidate = dashMatch.groupValues[1].trim()
+                val remainingTitle = dashMatch.groupValues[2].trim()
+                if (candidate.isNotEmpty() &&
+                    remainingTitle.isNotEmpty() &&
+                    candidate.lowercase() !in NON_AUTHOR_TAGS
+                ) {
+                    author = candidate
+                    rest = remainingTitle
+                }
             }
         }
 

@@ -6,10 +6,13 @@ import android.media.MediaScannerConnection
 import com.giant8east.photomanager.data.database.AlbumDao
 import com.giant8east.photomanager.data.database.AlbumDetailRecord
 import com.giant8east.photomanager.data.database.AlbumEntity
+import com.giant8east.photomanager.data.database.AlbumTagDao
 import com.giant8east.photomanager.data.database.GroupDao
 import com.giant8east.photomanager.data.database.PhotoDao
 import com.giant8east.photomanager.data.database.PhotoEntity
+import com.giant8east.photomanager.data.database.TagSuggestionItem
 import com.giant8east.photomanager.data.media.PhotoFormat
+import com.giant8east.photomanager.data.parse.AlbumNameParser
 import com.giant8east.photomanager.model.AlbumQuery
 import com.giant8east.photomanager.util.LocalPaths
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -27,11 +30,16 @@ class AlbumData @Inject constructor(
     @ApplicationContext private val context: Context,
     private val albumDao: AlbumDao,
     private val groupDao: GroupDao,
-    private val photoDao: PhotoDao
+    private val photoDao: PhotoDao,
+    private val albumTagDao: AlbumTagDao
 ) {
     /** 构造相册查询并持续观察数据库变化。 */
     fun observeAlbums(query: AlbumQuery): Flow<List<AlbumEntity>> =
         albumDao.observeAlbumQuery(AlbumQueryBuilder.build(query))
+
+    /** 按关键词查询匹配的作者标签建议（前缀优先、作品数降序）。 */
+    suspend fun queryAuthorSuggestions(keyword: String, limit: Int = 30): List<TagSuggestionItem> =
+        albumTagDao.queryTagSuggestions(AlbumNameParser.NS_AUTHOR, keyword, limit)
 
     /** 持续观察未分组相册数量。 */
     fun observeUngroupedAlbumCount(): Flow<Int> =

@@ -43,6 +43,16 @@
     <string name="album_split_include_single">Also split %1$d single-image collections</string>
     <string name="album_split_confirm">Split</string>
     <string name="album_split_success">Split %1$d collections (%2$d images moved)</string>
+    <string name="album_batch_split_analyzing">Analyzing %1$d / %2$d albums…</string>
+    <string name="album_batch_split_summary">Split %1$d album(s) into %2$d collection folder(s) (%3$d images). %4$d unmatched images will stay in original folders.</string>
+    <string name="album_batch_split_skipped">%1$d selected album(s) have no splittable files and will be skipped.</string>
+    <string name="album_batch_split_progress_current">Splitting: %1$s</string>
+    <string name="album_batch_split_progress_albums">%1$d / %2$d albums done</string>
+    <string name="album_split_progress_collections">%1$d / %2$d collections done</string>
+    <string name="album_split_progress_files">Split %1$d collections · %2$d images moved</string>
+    <string name="album_split_progress_failed">%1$d files failed</string>
+    <string name="album_batch_split_success">Split %1$d albums into %2$d collections (%3$d images moved)</string>
+    <string name="album_batch_split_partial">Split %1$d collections (%2$d images moved), %3$d files failed.</string>
     <string name="album_detail_delete_title">Delete album?</string>
     <string name="album_detail_cancel">Cancel</string>
     <string name="album_detail_refresh_failed">Unable to refresh album</string>

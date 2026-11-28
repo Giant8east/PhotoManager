@@ -19,9 +19,14 @@ data class CollectionGroupPlan(
 data class CollectionSplitPlan(
     val albumPath: String,
     val artistName: String?,
+    val isAiDirectory: Boolean = false,
     val groups: List<CollectionGroupPlan>,
     val unmatchedCount: Int
 ) {
+    /** 画师目录下识别出任意合集即可拆成规范目录；普通目录需至少 2 个合集，避免对已拆目录二次套娃。 */
+    val isSplittable: Boolean
+        get() = (artistName != null && groups.isNotEmpty()) || groups.size >= 2
+
     /** 根据是否拆分单图合集筛选待执行的合集列表。 */
     fun selectedGroups(includeSinglePage: Boolean): List<CollectionGroupPlan> =
         if (includeSinglePage) groups else groups.filter { it.files.size >= 2 }
@@ -39,6 +44,7 @@ class CollectionSplitAnalyzer @Inject constructor() {
         val entries = dir.listFiles() ?: return@withContext null
 
         val artistName = CollectionFileNameParser.parseArtistDirectory(dir.name)?.artistName
+        val isAiDirectory = CollectionFileNameParser.hasAiDirectoryMarker(dir)
         val grouped = LinkedHashMap<String, MutableList<Pair<ParsedCollectionFile, File>>>()
         var unmatchedCount = 0
 
@@ -60,7 +66,12 @@ class CollectionSplitAnalyzer @Inject constructor() {
             CollectionGroupPlan(
                 collectionId = collectionId,
                 title = title,
-                targetSubdirName = CollectionFileNameParser.buildSubdirectoryName(collectionId, title),
+                targetSubdirName = CollectionFileNameParser.buildSubdirectoryName(
+                    collectionId = collectionId,
+                    rawTitle = title,
+                    artistName = artistName,
+                    isAiGenerated = isAiDirectory
+                ),
                 files = sorted.map { it.second }
             )
         }
@@ -68,6 +79,7 @@ class CollectionSplitAnalyzer @Inject constructor() {
         CollectionSplitPlan(
             albumPath = normalized,
             artistName = artistName,
+            isAiDirectory = isAiDirectory,
             groups = groups,
             unmatchedCount = unmatchedCount
         )

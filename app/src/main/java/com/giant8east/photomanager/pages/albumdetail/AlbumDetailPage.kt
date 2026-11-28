@@ -92,69 +92,109 @@ fun AlbumDetailPage(
 
     val splitPlan = viewModel.splitPreview
     if (splitPlan != null) {
-        var includeSinglePage by remember(splitPlan) { mutableStateOf(false) }
-        val selected = splitPlan.selectedGroups(includeSinglePage)
-        val totalMoved = selected.sumOf { it.files.size }
-        AlertDialog(
-            onDismissRequest = viewModel::dismissSplitPreview,
-            title = { Text(stringResource(R.string.album_split_dialog_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        stringResource(
-                            R.string.album_split_dialog_summary,
-                            selected.size,
-                            totalMoved,
-                            splitPlan.unmatchedCount
-                        )
-                    )
-                    if (splitPlan.singlePageGroupCount > 0) {
+        val progress = viewModel.splitProgress
+        if (progress != null) {
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text(stringResource(R.string.album_split_dialog_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.clickable(enabled = !viewModel.isSplitting) {
-                                includeSinglePage = !includeSinglePage
-                            }
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Checkbox(
-                                checked = includeSinglePage,
-                                enabled = !viewModel.isSplitting,
-                                onCheckedChange = { includeSinglePage = it }
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp
                             )
                             Text(
                                 stringResource(
-                                    R.string.album_split_include_single,
-                                    splitPlan.singlePageGroupCount
+                                    R.string.album_split_progress_collections,
+                                    progress.completedCollections,
+                                    progress.totalCollections
                                 )
                             )
                         }
+                        Text(
+                            stringResource(
+                                R.string.album_split_progress_files,
+                                progress.completedCollections,
+                                progress.movedFiles
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (progress.failedFiles > 0) {
+                            Text(
+                                stringResource(R.string.album_split_progress_failed, progress.failedFiles),
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                },
+                confirmButton = {}
+            )
+        } else {
+            var includeSinglePage by remember(splitPlan) { mutableStateOf(true) }
+            val selected = splitPlan.selectedGroups(includeSinglePage)
+            val totalMoved = selected.sumOf { it.files.size }
+            AlertDialog(
+                onDismissRequest = viewModel::dismissSplitPreview,
+                title = { Text(stringResource(R.string.album_split_dialog_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            stringResource(
+                                R.string.album_split_dialog_summary,
+                                selected.size,
+                                totalMoved,
+                                splitPlan.unmatchedCount
+                            )
+                        )
+                        if (splitPlan.singlePageGroupCount > 0) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.clickable { includeSinglePage = !includeSinglePage }
+                            ) {
+                                Checkbox(
+                                    checked = includeSinglePage,
+                                    onCheckedChange = { includeSinglePage = it }
+                                )
+                                Text(
+                                    stringResource(
+                                        R.string.album_split_include_single,
+                                        splitPlan.singlePageGroupCount
+                                    )
+                                )
+                            }
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = viewModel::dismissSplitPreview,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    ) {
+                        Text(stringResource(R.string.album_detail_cancel))
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            viewModel.confirmSplitCollections(includeSinglePage) { parentStillHasPhotos ->
+                                if (!parentStillHasPhotos) navigator.pop()
+                            }
+                        },
+                        enabled = selected.isNotEmpty(),
+                        colors = ButtonDefaults.textButtonColors(contentColor = appColors.actionText)
+                    ) {
+                        Text(stringResource(R.string.album_split_confirm))
                     }
                 }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = viewModel::dismissSplitPreview,
-                    enabled = !viewModel.isSplitting,
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                ) {
-                    Text(stringResource(R.string.album_detail_cancel))
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.confirmSplitCollections(includeSinglePage) { parentStillHasPhotos ->
-                            if (!parentStillHasPhotos) navigator.pop()
-                        }
-                    },
-                    enabled = !viewModel.isSplitting && selected.isNotEmpty(),
-                    colors = ButtonDefaults.textButtonColors(contentColor = appColors.actionText)
-                ) {
-                    Text(stringResource(R.string.album_split_confirm))
-                }
-            }
-        )
+            )
+        }
     }
 }
 

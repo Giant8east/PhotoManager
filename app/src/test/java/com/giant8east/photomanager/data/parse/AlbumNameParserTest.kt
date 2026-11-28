@@ -76,6 +76,24 @@ class AlbumNameParserTest {
     }
 
     @Test
+    fun fullWidthBracketsAndDashSeparatedAuthorAreParsed() {
+        val fullWidth = AlbumNameParser.parse("123456- 【作者名称】 实际标题")
+        assertEquals("123456", fullWidth.externalId)
+        assertEquals("作者名称", fullWidth.author)
+        assertEquals("实际标题", fullWidth.displayTitle)
+
+        val dashSeparated = AlbumNameParser.parse("123456-作者名称 - 实际标题")
+        assertEquals("123456", dashSeparated.externalId)
+        assertEquals("作者名称", dashSeparated.author)
+        assertEquals("实际标题", dashSeparated.displayTitle)
+
+        // 已有方括号作者时，标题里的 ` - ` 副标题不应被误拆
+        val bracketWithSubtitle = AlbumNameParser.parse("123456-[作者A] 主标题 - 副标题")
+        assertEquals("作者A", bracketWithSubtitle.author)
+        assertEquals("主标题 - 副标题", bracketWithSubtitle.displayTitle)
+    }
+
+    @Test
     fun plainLocalFolderFallsBackCleanly() {
         val parsed = AlbumNameParser.parse("2026日本旅行")
         assertNull(parsed.author)
