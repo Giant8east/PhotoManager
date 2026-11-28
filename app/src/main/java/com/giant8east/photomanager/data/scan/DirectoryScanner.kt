@@ -120,17 +120,19 @@ class DirectoryScanner @Inject constructor(
     }
 
     /**
-     * 深度优先收集 [rootPath] 以及它下面所有子目录的规范路径，目录不存在时返回空列表。
+     * 深度优先遍历 [rootPath] 及其全部子目录，每发现一个目录立即回调 [onDirectory]。
      *
-     * 只读目录名，不读文件大小或修改时间，所以比逐个扫描便宜得多；
-     * 同步入口拿这份清单决定要扫哪些文件夹，也用它反过来找出数据库里多出来的陈旧记录。
-     * 用显式栈而不是递归，避免很深的目录树把调用栈撑爆；[visited] 兜住软链接成环。
+     * 让调用方可以「边遍历、边入队 4 路并发扫描」，使目录树遍历与单目录扫描/写库流水线重叠，
+     * 缩短总耗时并避免首屏长时间停在 0；目录存在但读不到列表时直接抛异常中止，防止误删陈旧记录。
+     * 用显式栈避免深层目录栈溢出，[visited] 兜住软链接成环。
      */
-    suspend fun collectDirectories(rootPath: String): List<String> = withContext(Dispatchers.IO) {
+    suspend fun walkDirectories(
+        rootPath: String,
+        onDirectory: suspend (String) -> Unit
+    ) = withContext(Dispatchers.IO) {
         val root = File(rootPath)
-        if (!root.isDirectory) return@withContext emptyList()
+        if (!root.isDirectory) return@withContext
 
-        val collected = ArrayList<String>()
         val visited = HashSet<String>()
         val stack = ArrayDeque<File>()
         stack.addLast(root)
@@ -139,7 +141,7 @@ class DirectoryScanner @Inject constructor(
             val current = stack.removeLast()
             val normalized = LocalPaths.normalize(current.path)
             if (!visited.add(normalized)) continue
-            collected.add(normalized)
+            onDirectory(normalized)
             // 目录存在但读不到列表时必须中止整次同步，不能用 .orEmpty() 跳过——
             // 否则下游 unindexVanished 会把这棵子树当成"磁盘已删"清掉相册记录
             val entries = current.listFiles()
@@ -148,7 +150,6 @@ class DirectoryScanner @Inject constructor(
                 if (child.isDirectory) stack.addLast(child)
             }
         }
-        collected
     }
 
     private companion object {

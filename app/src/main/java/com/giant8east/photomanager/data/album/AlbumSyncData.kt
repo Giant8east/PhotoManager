@@ -11,6 +11,7 @@ import com.giant8east.photomanager.util.LocalPaths
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitAll
@@ -39,18 +40,20 @@ class AlbumSyncData @Inject constructor(
     private val directoryScanner: DirectoryScanner,
     private val scheduler: FolderTaskScheduler
 ) {
-    /** 同步一个扫描根目录：列出整棵树 → 逐目录扫 → 清理消失的记录。 */
+    /** 同步一个扫描根目录：边遍历目录树边入队并发扫描 → 等待全部完成 → 清理消失的记录。 */
     suspend fun syncDirectory(rootPath: String) = withContext(Dispatchers.IO) {
         val normalizedRoot = LocalPaths.normalize(rootPath)
-        val directories = directoryScanner.collectDirectories(normalizedRoot)
-        // 只等待本次同步入队的这一批任务句柄完成，避免受其他来源的 DATA 车道任务串扰
-        val handles = directories.map { directory ->
-            scheduler.enqueue(FolderTask(directory, TaskKind.SCAN_REFRESH))
-        }
+        val directories = ArrayList<String>()
+        val handles = ArrayList<Deferred<TaskResult>>()
         try {
+            // 边遍历边入队：发现第一个目录即唤醒 DATA 车道 4 worker 并行扫描，与 DFS 遍历流水线重叠
+            directoryScanner.walkDirectories(normalizedRoot) { directory ->
+                directories.add(directory)
+                handles.add(scheduler.enqueue(FolderTask(directory, TaskKind.SCAN_REFRESH)))
+            }
             handles.awaitAll()
         } catch (cancelled: CancellationException) {
-            // 用户点停止同步时同步清掉调度器队列里积压的 SCAN_REFRESH，避免后台继续写库导致数量继续涨
+            // 无论在遍历中途还是等待中途被取消，都立刻清掉调度器队列里积压的 SCAN_REFRESH
             withContext(NonCancellable) {
                 scheduler.cancelPending(TaskKind.SCAN_REFRESH)
             }
