@@ -101,7 +101,8 @@ object AlbumQueryBuilder {
     private fun AlbumSortField.orderExpression(): String = when (this) {
         // 自定义顺序就是相册的手动排序序号。
         AlbumSortField.CUSTOM -> "sortOrder"
-        AlbumSortField.NAME -> "name COLLATE NOCASE"
+        // 卡片展示优先使用解析后的 displayTitle，按名称排序与展示口径保持一致，空串时回退原始 name
+        AlbumSortField.NAME -> "COALESCE(NULLIF(displayTitle, ''), name) COLLATE NOCASE"
         AlbumSortField.MODIFIED_AT -> "julianday(modifiedAt)"
         AlbumSortField.PHOTO_COUNT -> "photoCount"
         AlbumSortField.FILE_SIZE -> "totalSizeBytes"
