@@ -30,7 +30,6 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import androidx.core.net.toUri
 
 @HiltViewModel
 class RemotePageViewModel @Inject constructor(

@@ -64,7 +64,6 @@ import com.giant8east.photomanager.ui.state.PageContent
 import com.giant8east.photomanager.ui.state.PageState
 import com.giant8east.photomanager.ui.theme.appColors
 import sh.calvin.reorderable.ReorderableItem
-import sh.calvin.reorderable.rememberReorderableLazyListState
 
 @Composable
 internal fun AlbumPage(
