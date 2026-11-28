@@ -65,16 +65,20 @@ object AlbumNameParser {
             )
         }
 
-        // 先识别「数字编号_作者名」格式（格式二画师目录，且不含方括号作者/AI 标记）
-        val artistDir = CollectionFileNameParser.parseArtistDirectory(trimmedRaw)
-        if (artistDir != null && !trimmedRaw.contains('[') && !AI_TAG_REGEX.containsMatchIn(trimmedRaw)) {
-            val tags = listOf(ParsedTag(NS_AUTHOR, artistDir.artistName))
+        // 先识别「数字编号_名称」格式（不含方括号作者/AI 标记）：
+        // 若父目录本身已是「数字编号_作者名」画师目录，则当前子目录是拆出来的「合集id_合集名」，
+        // 作者必须继承父目录的作者名，不能把合集名误判为作者。
+        val parentArtist = parentDirName?.let(CollectionFileNameParser::parseArtistDirectory)
+        val selfNumericDir = CollectionFileNameParser.parseArtistDirectory(trimmedRaw)
+        if (selfNumericDir != null && !trimmedRaw.contains('[') && !AI_TAG_REGEX.containsMatchIn(trimmedRaw)) {
+            val resolvedAuthor = parentArtist?.artistName ?: selfNumericDir.artistName
+            val tags = listOf(ParsedTag(NS_AUTHOR, resolvedAuthor))
             return ParsedAlbumName(
-                displayTitle = artistDir.artistName,
-                author = artistDir.artistName,
+                displayTitle = selfNumericDir.artistName,
+                author = resolvedAuthor,
                 isAiGenerated = false,
                 eventTag = null,
-                externalId = artistDir.artistId,
+                externalId = selfNumericDir.artistId,
                 tags = tags
             )
         }
