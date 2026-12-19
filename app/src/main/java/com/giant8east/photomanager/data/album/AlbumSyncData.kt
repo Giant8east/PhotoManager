@@ -8,13 +8,16 @@ import com.giant8east.photomanager.data.task.FolderTaskScheduler
 import com.giant8east.photomanager.data.task.TaskKind
 import com.giant8east.photomanager.data.task.TaskResult
 import com.giant8east.photomanager.util.LocalPaths
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /** 单相册刷新的结果：区分仍有效、已无图移除、被同路径高优先级任务让位与扫描失败。 */
@@ -40,18 +43,32 @@ class AlbumSyncData @Inject constructor(
     private val directoryScanner: DirectoryScanner,
     private val scheduler: FolderTaskScheduler
 ) {
-    /** 同步一个扫描根目录：边遍历目录树边入队并发扫描 → 等待全部完成 → 清理消失的记录。 */
+    /** 同步一个扫描根目录：1 次 SQL 预载快照 → 边遍历边并发 mtime 过滤入队 → 清理消失的记录。 */
     suspend fun syncDirectory(rootPath: String) = withContext(Dispatchers.IO) {
         val normalizedRoot = LocalPaths.normalize(rootPath)
-        val directories = ArrayList<String>()
-        val handles = ArrayList<Deferred<TaskResult>>()
+        val existingSnapshots = albumDao
+            .queryAlbumSyncSnapshotsUnderPath(normalizedRoot, LocalPaths.childPrefix(normalizedRoot))
+            .associate { it.albumPath to it.modifiedAt }
+        val visitedPaths = HashSet<String>()
+        val mtimeGate = Semaphore(MTIME_CHECK_PARALLELISM)
         try {
-            // 边遍历边入队：发现第一个目录即唤醒 DATA 车道 4 worker 并行扫描，与 DFS 遍历流水线重叠
-            directoryScanner.walkDirectories(normalizedRoot) { directory ->
-                directories.add(directory)
-                handles.add(scheduler.enqueue(FolderTask(directory, TaskKind.SCAN_REFRESH)))
+            coroutineScope {
+                directoryScanner.walkDirectories(normalizedRoot) { walked ->
+                    visitedPaths.add(walked.path)
+                    launch {
+                        val action = mtimeGate.withPermit {
+                            IncrementalSyncPlanner.decide(
+                                walked = walked,
+                                existingSnapshots = existingSnapshots,
+                                readModifiedAt = { path -> directoryScanner.readDirectoryModifiedAt(File(path)) }
+                            )
+                        }
+                        if (action == DirectorySyncAction.ENQUEUE_SCAN) {
+                            scheduler.enqueue(FolderTask(walked.path, TaskKind.SCAN_REFRESH)).await()
+                        }
+                    }
+                }
             }
-            handles.awaitAll()
         } catch (cancelled: CancellationException) {
             // 无论在遍历中途还是等待中途被取消，都立刻清掉调度器队列里积压的 SCAN_REFRESH
             withContext(NonCancellable) {
@@ -59,7 +76,7 @@ class AlbumSyncData @Inject constructor(
             }
             throw cancelled
         }
-        unindexVanished(normalizedRoot, directories)
+        unindexVanished(existingSnapshots.keys, visitedPaths)
     }
 
     /** 单相册刷新入口：走高优即时扫描，把调度器结果翻译成调用方可区分的四态结果。 */
@@ -94,15 +111,14 @@ class AlbumSyncData @Inject constructor(
      * 相册记录里带着收藏、分组、排序和阅读位置，误删比留下几条陈旧记录代价大得多；
      * 真的删掉扫描根目录时走的是 SyncManager 的移除流程，不靠这里兜底。
      */
-    private suspend fun unindexVanished(root: String, directories: List<String>) {
-        if (directories.isEmpty()) return
-
-        val onDisk = directories.toHashSet()
-        val stalePaths = albumDao
-            .queryAlbumPathsUnderPath(root, LocalPaths.childPrefix(root))
-            .filter { it !in onDisk }
+    private suspend fun unindexVanished(existingPaths: Collection<String>, visitedPaths: Set<String>) {
+        val stalePaths = IncrementalSyncPlanner.findVanishedPaths(existingPaths, visitedPaths)
         for (path in stalePaths) {
             albumDao.deleteAlbumByPath(path)
         }
+    }
+
+    private companion object {
+        const val MTIME_CHECK_PARALLELISM = 8
     }
 }

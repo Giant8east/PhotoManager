@@ -10,6 +10,12 @@ import androidx.room.Update
 import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
+/** 增量同步用的轻量相册快照，一次批量查询替代逐目录 queryAlbumByPath。 */
+data class AlbumSyncSnapshot(
+    val albumPath: String,
+    val modifiedAt: String?
+)
+
 @Dao
 interface AlbumDao {
     @Transaction
@@ -40,6 +46,9 @@ interface AlbumDao {
 
     @Query("SELECT albumPath FROM albums WHERE albumPath = :path OR substr(albumPath, 1, length(:childPrefix)) = :childPrefix")
     suspend fun queryAlbumPathsUnderPath(path: String, childPrefix: String): List<String>
+
+    @Query("SELECT albumPath, modifiedAt FROM albums WHERE albumPath = :path OR substr(albumPath, 1, length(:childPrefix)) = :childPrefix")
+    suspend fun queryAlbumSyncSnapshotsUnderPath(path: String, childPrefix: String): List<AlbumSyncSnapshot>
 
     @Insert
     suspend fun insertAlbum(album: AlbumEntity): Long
