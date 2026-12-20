@@ -50,8 +50,21 @@ class AlbumIndexer @Inject constructor(
                 database.albumDao().deleteAlbumByPath(normalized)
                 return@withContext false
             }
-            // mtime 一致直接跳过，不再对每个目录额外 stat(".thumb")；.thumb 缺失由展示层自动回退原图，单相册刷新可重建
             if (currentModifiedAt == existing.modifiedAt) {
+                if (!thumbGenerator.thumbFile(normalized).isFile && existing.coverPath.isNotEmpty()) {
+                    val created = thumbGenerator.ensureAlbumThumb(
+                        albumPath = normalized,
+                        firstPhotoPath = existing.coverPath,
+                        forceRebuild = false
+                    )
+                    // 补写 .thumb 会改变目录 mtime，顺手把最新 mtime 写回数据库以免下次同步失效
+                    if (created != null) {
+                        val updatedModifiedAt = directoryScanner.readDirectoryModifiedAt(directory)
+                        if (updatedModifiedAt != null && updatedModifiedAt != existing.modifiedAt) {
+                            database.albumDao().updateAlbums(listOf(existing.copy(modifiedAt = updatedModifiedAt)))
+                        }
+                    }
+                }
                 return@withContext true
             }
         }

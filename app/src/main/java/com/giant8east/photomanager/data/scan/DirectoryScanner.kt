@@ -2,10 +2,10 @@
 package com.giant8east.photomanager.data.scan
 
 import android.content.Context
+import android.util.Log
 import com.giant8east.photomanager.R
 import com.giant8east.photomanager.data.database.PhotoEntity
 import com.giant8east.photomanager.data.media.PhotoFormat
-import com.giant8east.photomanager.data.media.ThumbGenerator
 import com.giant8east.photomanager.util.LocalPaths
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -18,12 +18,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-
-/** 遍历发现的单个目录快照：[hasImageEntries] 仅凭文件名后缀判断，0 额外图片 stat 调用。 */
-data class WalkedDirectory(
-    val path: String,
-    val hasImageEntries: Boolean
-)
 
 /** 单次目录扫描的结果；[photos] 是本层图片，[children] 是磁盘上的子目录，[isHidden] 表示本层存在 `.nomedia`。 */
 internal data class ScannedAlbum(
@@ -129,73 +123,77 @@ class DirectoryScanner @Inject constructor(
     /**
      * 深度优先遍历 [rootPath] 及其全部子目录，每发现一个目录立即回调 [onDirectory]。
      *
-     * 用 `list()` 拿文件名数组并跳过已知图片扩展名与内部隐藏文件，避免在遍历阶段对几万张图片
-     * 逐个触发 Android 11+ FUSE `isDirectory` 系统调用；同时零成本汇报本层是否含图片文件名。
+     * 让调用方可以「边遍历、边入队 4 路并发扫描」，使目录树遍历与单目录扫描/写库流水线重叠，
+     * 缩短总耗时并避免首屏长时间停在 0；目录存在但读不到列表时直接抛异常中止，防止误删陈旧记录。
+     * 用显式栈避免深层目录栈溢出，[visited] 兜住软链接成环。
      */
     suspend fun walkDirectories(
         rootPath: String,
-        onDirectory: suspend (WalkedDirectory) -> Unit
-    ) = walkDirectoryTree(
-        rootPath = rootPath,
-        directoryReadError = { normalized -> context.getString(R.string.directory_read_failed, normalized) },
-        onDirectory = onDirectory
-    )
+        onDirectory: suspend (String) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        val startedNs = System.nanoTime()
+        var normalizeNs = 0L
+        var callbackNs = 0L
+        var listNs = 0L
+        var childrenNs = 0L
+        var entryCount = 0L
+        val root = File(rootPath)
+        if (!root.isDirectory) return@withContext
 
-    companion object {
-        private const val NO_MEDIA_FILE_NAME = ".nomedia"
-        private const val THUMB_TEMP_FILE_NAME = ".thumb.tmp"
+        val visited = HashSet<String>()
+        fun logWalk(stage: String) {
+            Log.e("SyncManager", "[BENCH] 1590b3d dfs=$stage dirs=${visited.size} entries=$entryCount" +
+                " elapsedMs=${(System.nanoTime() - startedNs) / 1_000_000}" +
+                " normalizeMs=${normalizeNs / 1_000_000} callbackMs=${callbackNs / 1_000_000}" +
+                " listMs=${listNs / 1_000_000} childrenMs=${childrenNs / 1_000_000}")
+        }
 
-        private val ANIMATED_CANDIDATE_FORMATS = setOf(
+        val stack = ArrayDeque<File>()
+        stack.addLast(root)
+        while (stack.isNotEmpty()) {
+            currentCoroutineContext().ensureActive()
+            val current = stack.removeLast()
+            val normalizeStart = System.nanoTime()
+            val normalized = LocalPaths.normalize(current.path)
+            normalizeNs += System.nanoTime() - normalizeStart
+            if (!visited.add(normalized)) continue
+
+            val callbackStart = System.nanoTime()
+            onDirectory(normalized)
+            callbackNs += System.nanoTime() - callbackStart
+            // 目录存在但读不到列表时必须中止整次同步，不能用 .orEmpty() 跳过——
+            // 否则下游 unindexVanished 会把这棵子树当成"磁盘已删"清掉相册记录
+            val listStart = System.nanoTime()
+            val entries = current.listFiles()
+                ?: error(context.getString(R.string.directory_read_failed, normalized))
+            val childrenStart = System.nanoTime()
+            listNs += childrenStart - listStart
+            // 整层计时，避免为每个文件单独读时钟或输出日志。
+            for (child in entries) {
+                if (child.isDirectory) stack.addLast(child)
+            }
+            childrenNs += System.nanoTime() - childrenStart
+            entryCount += entries.size
+            if (visited.size % 500 == 0) logWalk("progress")
+        }
+        logWalk("done")
+    }
+
+    private companion object {
+        const val NO_MEDIA_FILE_NAME = ".nomedia"
+
+        val ANIMATED_CANDIDATE_FORMATS = setOf(
             PhotoFormat.WEBP,
             PhotoFormat.HEIC,
             PhotoFormat.HEIF,
             PhotoFormat.AVIF
         )
 
-        /** 独立可测的 DFS 目录遍历实现：不依赖 Android Context，供 JVM 单测直接验证。 */
-        internal suspend fun walkDirectoryTree(
-            rootPath: String,
-            directoryReadError: (String) -> String = { "Unable to read directory: $it" },
-            onDirectory: suspend (WalkedDirectory) -> Unit
-        ) = withContext(Dispatchers.IO) {
-            val root = File(rootPath)
-            if (!root.isDirectory) return@withContext
-
-            val visited = HashSet<String>()
-            val stack = ArrayDeque<File>()
-            stack.addLast(root)
-            while (stack.isNotEmpty()) {
-                currentCoroutineContext().ensureActive()
-                val current = stack.removeLast()
-                val normalized = LocalPaths.normalize(current.path)
-                if (!visited.add(normalized)) continue
-                // 目录存在但读不到列表时必须中止整次同步，不能跳过——
-                // 否则下游 unindexVanished 会把这棵子树当成"磁盘已删"清掉相册记录
-                val entryNames = current.list() ?: error(directoryReadError(normalized))
-                var hasImageEntries = false
-                for (entryName in entryNames) {
-                    if (PhotoFormat.fromFileName(entryName) != PhotoFormat.OTHER) {
-                        hasImageEntries = true
-                        continue
-                    }
-                    if (entryName == NO_MEDIA_FILE_NAME ||
-                        entryName == ThumbGenerator.THUMB_FILE_NAME ||
-                        entryName == THUMB_TEMP_FILE_NAME
-                    ) {
-                        continue
-                    }
-                    val child = File(current, entryName)
-                    if (child.isDirectory) stack.addLast(child)
-                }
-                onDirectory(WalkedDirectory(path = normalized, hasImageEntries = hasImageEntries))
-            }
-        }
-
         /** 扫描只按扩展名识别类型，与删除器共用 [PhotoFormat] 作为唯一口径，不预解码或过滤零字节、损坏及透明图片。 */
-        private fun isImageFile(file: File): Boolean =
+        fun isImageFile(file: File): Boolean =
             PhotoFormat.fromFileName(file.name) != PhotoFormat.OTHER
 
-        private fun formatEpochMillis(millis: Long): String? =
+        fun formatEpochMillis(millis: Long): String? =
             millis.takeIf { it > 0L }?.let(Instant::ofEpochMilli)?.toString()
     }
 }

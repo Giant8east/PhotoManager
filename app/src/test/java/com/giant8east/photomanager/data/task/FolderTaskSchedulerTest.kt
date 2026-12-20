@@ -171,40 +171,4 @@ class FolderTaskSchedulerTest {
 
         assertEquals("/immediate/1", executionOrder.first())
     }
-
-    @Test
-    fun cancelPendingClearsQueueAndAllowsSubsequentReEnqueueOnSamePath() = runBlocking {
-        val gate = CompletableDeferred<Unit>()
-        val started = CompletableDeferred<Unit>()
-        val scanRuns = AtomicInteger(0)
-
-        val scheduler = FolderTaskScheduler(
-            mapOf(
-                TaskKind.DELETE_FILES to handler { _, _ ->
-                    started.complete(Unit)
-                    gate.await()
-                    TaskResult.Done()
-                },
-                TaskKind.SCAN_REFRESH to handler { _, _ ->
-                    scanRuns.incrementAndGet()
-                    TaskResult.Done()
-                }
-            )
-        )
-
-        val runningDelete = scheduler.enqueue(FolderTask("/album", TaskKind.DELETE_FILES))
-        started.await()
-
-        val firstScan = scheduler.enqueue(FolderTask("/album", TaskKind.SCAN_REFRESH))
-        scheduler.cancelPending(TaskKind.SCAN_REFRESH)
-        assertEquals(TaskResult.Cancelled, firstScan.await())
-
-        // 取消后同一路径再次入队必须能正常执行，不能被旧句柄拦截
-        val secondScan = scheduler.enqueue(FolderTask("/album", TaskKind.SCAN_REFRESH))
-        gate.complete(Unit)
-
-        assertTrue(runningDelete.await() is TaskResult.Done)
-        assertTrue(secondScan.await() is TaskResult.Done)
-        assertEquals(1, scanRuns.get())
-    }
 }

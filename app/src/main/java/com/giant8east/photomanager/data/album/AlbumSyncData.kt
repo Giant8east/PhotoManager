@@ -1,6 +1,8 @@
 /** 相册同步入口：先列出整棵目录树，再把每个文件夹排成扫描任务，最后清掉磁盘上已不存在的记录。 */
 package com.giant8east.photomanager.data.album
 
+import android.os.SystemClock
+import android.util.Log
 import com.giant8east.photomanager.data.database.AlbumDao
 import com.giant8east.photomanager.data.scan.DirectoryScanner
 import com.giant8east.photomanager.data.task.FolderTask
@@ -8,16 +10,13 @@ import com.giant8east.photomanager.data.task.FolderTaskScheduler
 import com.giant8east.photomanager.data.task.TaskKind
 import com.giant8east.photomanager.data.task.TaskResult
 import com.giant8east.photomanager.util.LocalPaths
-import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 
 /** 单相册刷新的结果：区分仍有效、已无图移除、被同路径高优先级任务让位与扫描失败。 */
@@ -43,32 +42,23 @@ class AlbumSyncData @Inject constructor(
     private val directoryScanner: DirectoryScanner,
     private val scheduler: FolderTaskScheduler
 ) {
-    /** 同步一个扫描根目录：1 次 SQL 预载快照 → 边遍历边并发 mtime 过滤入队 → 清理消失的记录。 */
+    /** 同步一个扫描根目录：边遍历目录树边入队并发扫描 → 等待全部完成 → 清理消失的记录。 */
     suspend fun syncDirectory(rootPath: String) = withContext(Dispatchers.IO) {
+        val startMs = SystemClock.elapsedRealtime()
         val normalizedRoot = LocalPaths.normalize(rootPath)
-        val existingSnapshots = albumDao
-            .queryAlbumSyncSnapshotsUnderPath(normalizedRoot, LocalPaths.childPrefix(normalizedRoot))
-            .associate { it.albumPath to it.modifiedAt }
-        val visitedPaths = HashSet<String>()
-        val mtimeGate = Semaphore(MTIME_CHECK_PARALLELISM)
+        val directories = ArrayList<String>()
+        val handles = ArrayList<Deferred<TaskResult>>()
+        val walkEndMs: Long
+        val results: List<TaskResult>
         try {
-            coroutineScope {
-                directoryScanner.walkDirectories(normalizedRoot) { walked ->
-                    visitedPaths.add(walked.path)
-                    launch {
-                        val action = mtimeGate.withPermit {
-                            IncrementalSyncPlanner.decide(
-                                walked = walked,
-                                existingSnapshots = existingSnapshots,
-                                readModifiedAt = { path -> directoryScanner.readDirectoryModifiedAt(File(path)) }
-                            )
-                        }
-                        if (action == DirectorySyncAction.ENQUEUE_SCAN) {
-                            scheduler.enqueue(FolderTask(walked.path, TaskKind.SCAN_REFRESH)).await()
-                        }
-                    }
-                }
+            // 边遍历边入队：发现第一个目录即唤醒 DATA 车道 4 worker 并行扫描，与 DFS 遍历流水线重叠
+            directoryScanner.walkDirectories(normalizedRoot) { directory ->
+                directories.add(directory)
+                handles.add(scheduler.enqueue(FolderTask(directory, TaskKind.SCAN_REFRESH)))
             }
+            walkEndMs = SystemClock.elapsedRealtime()
+            // 遍历时已有任务在并发执行，这里只能测到遍历结束后剩下的等待。
+            results = handles.awaitAll()
         } catch (cancelled: CancellationException) {
             // 无论在遍历中途还是等待中途被取消，都立刻清掉调度器队列里积压的 SCAN_REFRESH
             withContext(NonCancellable) {
@@ -76,7 +66,15 @@ class AlbumSyncData @Inject constructor(
             }
             throw cancelled
         }
-        unindexVanished(existingSnapshots.keys, visitedPaths)
+        val tasksEndMs = SystemClock.elapsedRealtime()
+        val vanished = unindexVanished(normalizedRoot, directories)
+        val endMs = SystemClock.elapsedRealtime()
+        Log.e("SyncManager", "[BENCH] 1590b3d wallMs=${endMs - startMs} walkMs=${walkEndMs - startMs}" +
+            " tailWaitMs=${tasksEndMs - walkEndMs} cleanupMs=${endMs - tasksEndMs}" +
+            " dirs=${directories.size} enqueued=${handles.size} done=${results.count { it is TaskResult.Done }}" +
+            " skipped=${results.count { it == TaskResult.Skipped }} failed=${results.count { it is TaskResult.Failed }}" +
+            " cancelled=${results.count { it == TaskResult.Cancelled }} vanished=$vanished")
+        Unit
     }
 
     /** 单相册刷新入口：走高优即时扫描，把调度器结果翻译成调用方可区分的四态结果。 */
@@ -111,14 +109,16 @@ class AlbumSyncData @Inject constructor(
      * 相册记录里带着收藏、分组、排序和阅读位置，误删比留下几条陈旧记录代价大得多；
      * 真的删掉扫描根目录时走的是 SyncManager 的移除流程，不靠这里兜底。
      */
-    private suspend fun unindexVanished(existingPaths: Collection<String>, visitedPaths: Set<String>) {
-        val stalePaths = IncrementalSyncPlanner.findVanishedPaths(existingPaths, visitedPaths)
+    private suspend fun unindexVanished(root: String, directories: List<String>): Int {
+        if (directories.isEmpty()) return 0
+
+        val onDisk = directories.toHashSet()
+        val stalePaths = albumDao
+            .queryAlbumPathsUnderPath(root, LocalPaths.childPrefix(root))
+            .filter { it !in onDisk }
         for (path in stalePaths) {
             albumDao.deleteAlbumByPath(path)
         }
-    }
-
-    private companion object {
-        const val MTIME_CHECK_PARALLELISM = 8
+        return stalePaths.size
     }
 }

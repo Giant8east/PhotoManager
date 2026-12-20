@@ -2,6 +2,7 @@
 package com.giant8east.photomanager.data.scan
 
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import com.giant8east.photomanager.data.album.AlbumSyncData
 import com.giant8east.photomanager.util.SafPathResolver
@@ -94,13 +95,18 @@ class SyncManager @Inject constructor(
             previous?.cancelAndJoin()
             if (token != generation) return@launch
 
+            val startMs = SystemClock.elapsedRealtime()
+            Log.e(TAG, "[BENCH] sync start run=$token")
             _state.value = SyncState(path = path)
             try {
                 operation()
+                val costMs = SystemClock.elapsedRealtime() - startMs
+                Log.e(TAG, "[BENCH] sync finished run=$token cost=${costMs}ms")
             } catch (cancelled: CancellationException) {
+                Log.e(TAG, "[BENCH] sync cancelled run=$token cost=${SystemClock.elapsedRealtime() - startMs}ms")
                 throw cancelled
             } catch (error: Exception) {
-                Log.e(TAG, "sync failed for path=$path", error)
+                Log.e(TAG, "[BENCH] sync failed run=$token cost=${SystemClock.elapsedRealtime() - startMs}ms", error)
                 _state.update {
                     it.copy(errorMessage = error.message ?: "目录同步失败")
                 }
@@ -114,7 +120,11 @@ class SyncManager @Inject constructor(
 
     /** 按配置顺序逐个同步全部目录；调用方负责保证运行在 IO 作用域。 */
     private suspend fun syncAllDirectoriesNow() {
-        scanRootsData.roots.first().forEach { directory ->
+        val startMs = SystemClock.elapsedRealtime()
+        val roots = scanRootsData.roots.first()
+        Log.e(TAG, "[BENCH] roots count=${roots.size} readMs=${SystemClock.elapsedRealtime() - startMs}")
+        roots.forEachIndexed { index, directory ->
+            Log.e(TAG, "[BENCH] root ${index + 1}/${roots.size}")
             albumSyncData.syncDirectory(directory.path)
         }
     }

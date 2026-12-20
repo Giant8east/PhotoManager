@@ -57,8 +57,7 @@ class FolderTaskScheduler @Inject constructor(
         TaskLane.entries.forEach { lane -> put(lane, Channel(Channel.CONFLATED)) }
     }
 
-    /** 以规范路径为键的有序任务池：保留 FIFO 顺序同时实现 O(1) 同路径去重与抢占。 */
-    private val pending = LinkedHashMap<String, QueuedTask>()
+    private val pending = mutableListOf<QueuedTask>()
 
     private val claims = mutableListOf<ActiveClaim>()
 
@@ -85,7 +84,7 @@ class FolderTaskScheduler @Inject constructor(
     /** 取消所有尚未开始执行的指定类型排队任务（例如用户点「停止同步」时清掉积压的 SCAN_REFRESH）。 */
     suspend fun cancelPending(kind: TaskKind) {
         mutex.withLock {
-            val iterator = pending.values.iterator()
+            val iterator = pending.iterator()
             while (iterator.hasNext()) {
                 val queued = iterator.next()
                 if (queued.task.kind == kind) {
@@ -97,7 +96,7 @@ class FolderTaskScheduler @Inject constructor(
     }
 
     /**
-     * 把任务放进队列，保证"同一路径只排一个任务"（O(1) 哈希查重）。
+     * 把任务放进队列，保证"同一路径只排一个任务"。
      *
      * - 已有同类型任务时复用它的句柄，两次请求等同一份结果；
      * - 已有更高优先级的不同类型任务时，不跨类型复用句柄（避免删除拿到只删库行的 Done，或刷新拿到删除的 Done），
@@ -110,8 +109,9 @@ class FolderTaskScheduler @Inject constructor(
         task: FolderTask,
         deferred: CompletableDeferred<TaskResult>
     ): Deferred<TaskResult> {
-        val existing = pending[task.path]
-        if (existing != null) {
+        val existingIndex = pending.indexOfFirst { it.task.path == task.path }
+        if (existingIndex >= 0) {
+            val existing = pending[existingIndex]
             if (existing.task.kind == task.kind) {
                 return existing.deferred
             }
@@ -119,10 +119,10 @@ class FolderTaskScheduler @Inject constructor(
                 deferred.complete(TaskResult.Cancelled)
                 return deferred
             }
-            pending.remove(task.path)
+            pending.removeAt(existingIndex)
             existing.deferred.complete(TaskResult.Cancelled)
         }
-        pending[task.path] = QueuedTask(task, deferred)
+        pending.add(QueuedTask(task, deferred))
         return deferred
     }
 
@@ -148,17 +148,18 @@ class FolderTaskScheduler @Inject constructor(
 
     /** 领出本车道当前可执行、优先级最高的任务；没有可执行的返回 null。 */
     private fun claimNextLocked(lane: TaskLane): Dispatch? {
-        var best: QueuedTask? = null
-        for (queued in pending.values) {
-            val task = queued.task
+        var bestIndex = -1
+        for (index in pending.indices) {
+            val task = pending[index].task
             if (task.kind.lane != lane) continue
             if (hasConflictLocked(task)) continue
-            if (best == null || task.kind.priority > best.task.kind.priority) {
-                best = queued
+            if (bestIndex < 0 || task.kind.priority > pending[bestIndex].task.kind.priority) {
+                bestIndex = index
             }
         }
-        val queued = best ?: return null
-        pending.remove(queued.task.path)
+        if (bestIndex < 0) return null
+
+        val queued = pending.removeAt(bestIndex)
         val claim = ActiveClaim(queued.task.path, queued.task.kind.claimScope, queued.task.kind)
         claims.add(claim)
         if (queued.task.kind.lane == TaskLane.FILES) {
@@ -212,15 +213,14 @@ class FolderTaskScheduler @Inject constructor(
 
     /** 队列里凡是会被 [task] 覆盖的，直接作废；判断只看字符串前缀，路径入队前已规范化。 */
     private fun dropCoveredLocked(task: FolderTask) {
-        if (task.kind.claimScope == ClaimScope.SELF) {
-            // 等价于 val queued = pending.remove(task.path); if (queued != null) queued.deferred.complete(Cancelled)
-            pending.remove(task.path)?.deferred?.complete(TaskResult.Cancelled)
-            return
-        }
-        val iterator = pending.values.iterator()
+        val iterator = pending.iterator()
         while (iterator.hasNext()) {
             val queued = iterator.next()
-            if (LocalPaths.isSameOrChild(task.path, queued.task.path)) {
+            val covered = when (task.kind.claimScope) {
+                ClaimScope.SELF -> queued.task.path == task.path
+                ClaimScope.SUBTREE -> LocalPaths.isSameOrChild(task.path, queued.task.path)
+            }
+            if (covered) {
                 iterator.remove()
                 queued.deferred.complete(TaskResult.Cancelled)
             }
