@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Android 13+ 主题单色图标（同步 0.78 留白缩放 + evenOdd 镂空画面） -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.78"
+        android:scaleY="0.78"
+        android:translateX="1"
+        android:translateY="2">
+        <group
+            android:pivotX="54"
+            android:pivotY="54"
+            android:rotation="-9"
+            android:translateX="-2"
+            android:translateY="-3">
+            <path
+                android:fillColor="#FF000000"
+                android:pathData="M31,30 L42.5,30 C44,30 45.2,30.9 46,32.2 L47.6,35 L70,35 C72.8,35 75,37.2 75,40 L75,40 L34,40 C29.8,40 26.4,43 26.1,47 L25,47 L25,36 C25,32.7 27.7,30 31,30 Z" />
+        </group>
+        <path
+            android:fillColor="#FF000000"
+            android:fillType="evenOdd"
+            android:pathData="M34,37 L74,37 C77.3,37 80,39.7 80,43 L80,71 C80,74.3 77.3,77 74,77 L34,77 C30.7,77 28,74.3 28,71 L28,43 C28,39.7 30.7,37 34,37 Z M35,41 C33.3,41 32,42.3 32,44 L32,68 C32,69.7 33.3,71 35,71 L73,71 C74.7,71 76,69.7 76,68 L76,44 C76,42.3 74.7,41 73,41 Z M41.5,45.5 A3.6,3.6 0 1,1 41.499,45.5 Z M33,70 L47,54 L56,63 L63.5,55 L75,70 Z" />
+    </group>
+</vector>
