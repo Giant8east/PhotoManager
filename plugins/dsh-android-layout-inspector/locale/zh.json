@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Android 布局检查器",
+    "description": "在 DSH 侧栏中通过 ADB 查看已连接 Android 设备的界面层级、控件属性与实时截图。"
+  }
+}

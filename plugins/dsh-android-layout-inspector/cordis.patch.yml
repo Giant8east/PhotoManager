@@ -1,0 +1,4 @@
+- insert:
+    - id: android-layout-inspector
+      name: '@local/dsh-android-layout-inspector'
+      config: {}

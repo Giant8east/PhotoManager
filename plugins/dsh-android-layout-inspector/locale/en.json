@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Android Layout Inspector",
+    "description": "Inspect the live hierarchy and screenshot of a connected Android device from the DSH sidebar over ADB."
+  }
+}
