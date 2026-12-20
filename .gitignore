@@ -1,15 +1,27 @@
-*.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
+# 构建产物
+build/
+.gradle/
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 本机配置与签名（绝不能入库）
 local.properties
+*.jks
+*.keystore
+keystore.properties
+
+# IDE 本地状态
+.idea/
+*.iml
+
+# 系统
+.DS_Store
+
+# 本机工具产物
+.dsh-device/
+.dsh-acl-recovery/
+
+# 个人设计文档，不入库
+document/
