@@ -180,12 +180,6 @@ fun LocalImportPage(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        TextButton(
-                                            enabled = !viewModel.isSyncing,
-                                            onClick = { navigator.pushTo { ScanBenchmarkPage(navigator, directory) } }
-                                        ) {
-                                            Text(stringResource(R.string.benchmark_title))
-                                        }
                                         IconButton(
                                             onClick = {
                                                 dialogs.show {

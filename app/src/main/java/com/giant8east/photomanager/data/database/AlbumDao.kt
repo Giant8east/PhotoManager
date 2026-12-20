@@ -10,9 +10,6 @@ import androidx.room.Update
 import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
-// data class 会根据主构造参数生成 equals、hashCode、copy 等方法。
-data class AlbumDirectoryTime(val albumPath: String, val modifiedAt: String?)
-
 @Dao
 interface AlbumDao {
     @Transaction
@@ -43,9 +40,6 @@ interface AlbumDao {
 
     @Query("SELECT albumPath FROM albums WHERE albumPath = :path OR substr(albumPath, 1, length(:childPrefix)) = :childPrefix")
     suspend fun queryAlbumPathsUnderPath(path: String, childPrefix: String): List<String>
-
-    @Query("SELECT albumPath, modifiedAt FROM albums WHERE albumPath = :path OR substr(albumPath, 1, length(:childPrefix)) = :childPrefix")
-    suspend fun queryAlbumDirectoryTimesUnderPath(path: String, childPrefix: String): List<AlbumDirectoryTime>
 
     @Insert
     suspend fun insertAlbum(album: AlbumEntity): Long

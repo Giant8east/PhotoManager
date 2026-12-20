@@ -1,8 +1,6 @@
 /** 相册同步入口，边遍历边提交扫描任务，完成整棵目录树后才清理消失的相册。 */
 package com.giant8east.photomanager.data.album
 
-import android.os.SystemClock
-import android.util.Log
 import com.giant8east.photomanager.data.database.AlbumDao
 import com.giant8east.photomanager.data.scan.DirectoryScanner
 import com.giant8east.photomanager.data.task.FolderTask
@@ -39,24 +37,18 @@ class AlbumSyncData @Inject constructor(
 ) {
     /** 同步一个扫描根目录：边遍历目录树边入队并发扫描 → 等待全部完成 → 清理消失的记录。 */
     suspend fun syncDirectory(rootPath: String) = withContext(Dispatchers.IO) {
-        val startMs = SystemClock.elapsedRealtime()
         val normalizedRoot = LocalPaths.normalize(rootPath)
         // 触发：扫描根被移走或存储卡掉线时，保留原有索引，继续同步其他根目录。
         if (!File(normalizedRoot).isDirectory) {
-            Log.e("SyncManager", "[BENCH] walk=skipped reason=root_unavailable")
             return@withContext
         }
         val directories: Set<String>
         val handles = ArrayList<Deferred<TaskResult>>()
-        val walkEndMs: Long
-        val results: List<TaskResult>
         try {
             directories = directoryScanner.walkDirectories(normalizedRoot) { directory ->
                 handles.add(scheduler.enqueue(FolderTask(directory, TaskKind.SCAN_REFRESH)))
             }
-            walkEndMs = SystemClock.elapsedRealtime()
-            // 遍历时已有任务在并发执行，这里只能测到遍历结束后剩下的等待。
-            results = handles.awaitAll()
+            handles.awaitAll()
         } catch (error: Exception) {
             // 遍历失败或同步取消时，撤销尚未执行的刷新任务，异常交给 SyncManager 处理。
             withContext(NonCancellable) {
@@ -64,15 +56,7 @@ class AlbumSyncData @Inject constructor(
             }
             throw error
         }
-        val tasksEndMs = SystemClock.elapsedRealtime()
-        val vanished = unindexVanished(normalizedRoot, directories)
-        val endMs = SystemClock.elapsedRealtime()
-        Log.e("SyncManager", "[BENCH] wallMs=${endMs - startMs} walkMs=${walkEndMs - startMs}" +
-            " tailWaitMs=${tasksEndMs - walkEndMs} cleanupMs=${endMs - tasksEndMs}" +
-            " dirs=${directories.size} enqueued=${handles.size} done=${results.count { it is TaskResult.Done }}" +
-            " skipped=${results.count { it == TaskResult.Skipped }} failed=${results.count { it is TaskResult.Failed }}" +
-            " cancelled=${results.count { it == TaskResult.Cancelled }} vanished=$vanished")
-        Unit
+        unindexVanished(normalizedRoot, directories)
     }
 
     /** 单相册刷新入口：走高优即时扫描，把调度器结果翻译成调用方可区分的四态结果。 */
@@ -98,13 +82,12 @@ class AlbumSyncData @Inject constructor(
     }
 
     /** 仅在本轮遍历成功后，用完整的规范路径集合清理消失的相册。 */
-    private suspend fun unindexVanished(root: String, onDisk: Set<String>): Int {
+    private suspend fun unindexVanished(root: String, onDisk: Set<String>) {
         val stalePaths = albumDao
             .queryAlbumPathsUnderPath(root, LocalPaths.childPrefix(root))
             .filter { it !in onDisk }
         for (path in stalePaths) {
             albumDao.deleteAlbumByPath(path)
         }
-        return stalePaths.size
     }
 }

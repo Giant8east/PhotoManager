@@ -2,7 +2,6 @@
 package com.giant8east.photomanager.data.scan
 
 import android.content.Context
-import android.util.Log
 import com.giant8east.photomanager.R
 import com.giant8east.photomanager.data.database.PhotoEntity
 import com.giant8east.photomanager.data.media.PhotoFormat
@@ -127,39 +126,22 @@ class DirectoryScanner @Inject constructor(
         rootPath: String,
         onDirectory: suspend (String) -> Unit
     ): Set<String> = coroutineScope {
-        val startedNs = System.nanoTime()
         // 只排队已有的路径引用。直接在遍历协程内争抢调度器的锁，会让入队等待后续读盘。
         val discovered = Channel<String>(Channel.UNLIMITED)
-        val enqueueTime = async {
-            var elapsedNs = 0L
+        val enqueueJob = async {
             for (path in discovered) {
                 ensureActive()
-                val start = System.nanoTime()
                 onDirectory(path)
-                elapsedNs += System.nanoTime() - start
             }
-            elapsedNs
         }
         val walk = enumerateDirectories(
             rootPath = rootPath,
             parallelism = WALK_PARALLELISM,
-            onProgress = { count ->
-                if (count % 500 == 0) {
-                    Log.e("SyncManager", "[BENCH] walk=progress workers=$WALK_PARALLELISM dirs=$count" +
-                        " elapsedMs=${(System.nanoTime() - startedNs) / 1_000_000}")
-                }
-            },
             directoryReadError = { path -> context.getString(R.string.directory_read_failed, path) },
             onDirectory = { path -> discovered.send(path) }
         )
-        val walkEndNs = System.nanoTime()
         discovered.close()
-        val enqueueSumNs = enqueueTime.await()
-        Log.e("SyncManager", "[BENCH] walk=done workers=$WALK_PARALLELISM dirs=${walk.paths.size}" +
-            " entries=${walk.entryCount} elapsedMs=${(walkEndNs - startedNs) / 1_000_000}" +
-            " listSumMs=${walk.listSumNs / 1_000_000} normalizeSumMs=${walk.normalizeSumNs / 1_000_000}" +
-            " childrenSumMs=${walk.childrenSumNs / 1_000_000} enqueueSumMs=${enqueueSumNs / 1_000_000}" +
-            " enqueueTailMs=${(System.nanoTime() - walkEndNs) / 1_000_000}")
+        enqueueJob.await()
         walk.paths
     }
 
