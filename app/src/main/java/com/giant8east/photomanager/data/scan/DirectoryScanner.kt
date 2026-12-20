@@ -6,7 +6,6 @@ import android.util.Log
 import com.giant8east.photomanager.R
 import com.giant8east.photomanager.data.database.PhotoEntity
 import com.giant8east.photomanager.data.media.PhotoFormat
-import com.giant8east.photomanager.util.LocalPaths
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.nio.file.Files
@@ -15,6 +14,9 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.time.Instant
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -120,66 +122,50 @@ class DirectoryScanner @Inject constructor(
         )
     }
 
-    /**
-     * 深度优先遍历 [rootPath] 及其全部子目录，每发现一个目录立即回调 [onDirectory]。
-     *
-     * 让调用方可以「边遍历、边入队 4 路并发扫描」，使目录树遍历与单目录扫描/写库流水线重叠，
-     * 缩短总耗时并避免首屏长时间停在 0；目录存在但读不到列表时直接抛异常中止，防止误删陈旧记录。
-     * 用显式栈避免深层目录栈溢出，[visited] 兜住软链接成环。
-     */
+    /** 多路读取目录，单独一个协程按发现顺序入队，全部入队后才交付路径集合。 */
     suspend fun walkDirectories(
         rootPath: String,
         onDirectory: suspend (String) -> Unit
-    ) = withContext(Dispatchers.IO) {
+    ): Set<String> = coroutineScope {
         val startedNs = System.nanoTime()
-        var normalizeNs = 0L
-        var callbackNs = 0L
-        var listNs = 0L
-        var childrenNs = 0L
-        var entryCount = 0L
-        val root = File(rootPath)
-        if (!root.isDirectory) return@withContext
-
-        val visited = HashSet<String>()
-        fun logWalk(stage: String) {
-            Log.e("SyncManager", "[BENCH] 1590b3d dfs=$stage dirs=${visited.size} entries=$entryCount" +
-                " elapsedMs=${(System.nanoTime() - startedNs) / 1_000_000}" +
-                " normalizeMs=${normalizeNs / 1_000_000} callbackMs=${callbackNs / 1_000_000}" +
-                " listMs=${listNs / 1_000_000} childrenMs=${childrenNs / 1_000_000}")
-        }
-
-        val stack = ArrayDeque<File>()
-        stack.addLast(root)
-        while (stack.isNotEmpty()) {
-            currentCoroutineContext().ensureActive()
-            val current = stack.removeLast()
-            val normalizeStart = System.nanoTime()
-            val normalized = LocalPaths.normalize(current.path)
-            normalizeNs += System.nanoTime() - normalizeStart
-            if (!visited.add(normalized)) continue
-
-            val callbackStart = System.nanoTime()
-            onDirectory(normalized)
-            callbackNs += System.nanoTime() - callbackStart
-            // 目录存在但读不到列表时必须中止整次同步，不能用 .orEmpty() 跳过——
-            // 否则下游 unindexVanished 会把这棵子树当成"磁盘已删"清掉相册记录
-            val listStart = System.nanoTime()
-            val entries = current.listFiles()
-                ?: error(context.getString(R.string.directory_read_failed, normalized))
-            val childrenStart = System.nanoTime()
-            listNs += childrenStart - listStart
-            // 整层计时，避免为每个文件单独读时钟或输出日志。
-            for (child in entries) {
-                if (child.isDirectory) stack.addLast(child)
+        // 只排队已有的路径引用。直接在遍历协程内争抢调度器的锁，会让入队等待后续读盘。
+        val discovered = Channel<String>(Channel.UNLIMITED)
+        val enqueueTime = async {
+            var elapsedNs = 0L
+            for (path in discovered) {
+                ensureActive()
+                val start = System.nanoTime()
+                onDirectory(path)
+                elapsedNs += System.nanoTime() - start
             }
-            childrenNs += System.nanoTime() - childrenStart
-            entryCount += entries.size
-            if (visited.size % 500 == 0) logWalk("progress")
+            elapsedNs
         }
-        logWalk("done")
+        val walk = enumerateDirectories(
+            rootPath = rootPath,
+            parallelism = WALK_PARALLELISM,
+            onProgress = { count ->
+                if (count % 500 == 0) {
+                    Log.e("SyncManager", "[BENCH] walk=progress workers=$WALK_PARALLELISM dirs=$count" +
+                        " elapsedMs=${(System.nanoTime() - startedNs) / 1_000_000}")
+                }
+            },
+            directoryReadError = { path -> context.getString(R.string.directory_read_failed, path) },
+            onDirectory = { path -> discovered.send(path) }
+        )
+        val walkEndNs = System.nanoTime()
+        discovered.close()
+        val enqueueSumNs = enqueueTime.await()
+        Log.e("SyncManager", "[BENCH] walk=done workers=$WALK_PARALLELISM dirs=${walk.paths.size}" +
+            " entries=${walk.entryCount} elapsedMs=${(walkEndNs - startedNs) / 1_000_000}" +
+            " listSumMs=${walk.listSumNs / 1_000_000} normalizeSumMs=${walk.normalizeSumNs / 1_000_000}" +
+            " childrenSumMs=${walk.childrenSumNs / 1_000_000} enqueueSumMs=${enqueueSumNs / 1_000_000}" +
+            " enqueueTailMs=${(System.nanoTime() - walkEndNs) / 1_000_000}")
+        walk.paths
     }
 
+    // companion object 中的成员由类共享，const val 表示编译期常量。
     private companion object {
+        const val WALK_PARALLELISM = 8
         const val NO_MEDIA_FILE_NAME = ".nomedia"
 
         val ANIMATED_CANDIDATE_FORMATS = setOf(

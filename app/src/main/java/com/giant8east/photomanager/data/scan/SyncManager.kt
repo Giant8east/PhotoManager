@@ -74,8 +74,8 @@ class SyncManager @Inject constructor(
     /** 取消当前同步并清空状态；递增 generation 阻止旧任务回写。 */
     fun stop() {
         generation++
+        // 保留任务引用，下次 start 会等旧任务撤销排队的刷新，避免误取消新一轮任务。
         syncJob?.cancel()
-        syncJob = null
         _state.value = SyncState()
     }
 

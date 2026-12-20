@@ -55,6 +55,7 @@ app/src/main/java/com/giant8east/photomanager/
 
 ### 关键技术机制
 
+- **并发发现目录**：正式同步按配置顺序处理各个根目录。每个根下的所有层级共用最多 8 路目录读取，按真实文件类型发现子目录，保留空目录、嵌套目录和名称带图片后缀的目录。每个规范路径只提交一次扫描任务，交给原有 4 路数据任务处理。遍历和入队全部完成后，等待本轮任务结束，再清理失效索引。根目录不可用、遍历失败或中途取消时，保留未遍历到的相册记录。
 - **双车道路径互斥调度器（`FolderTaskScheduler`）**：将文件删除串行车道（1 Worker）与数据扫描并发车道（4 Workers）隔离，配合路径级占用锁（`ActiveClaim`）、同类型任务去重及四级优先级（`UNINDEX > DELETE_FILES > SCAN_IMMEDIATE > SCAN_REFRESH`），确保全盘同步、单目录刷新、远端下载入库与本地删除严格互斥且互不阻塞；删除采用「先删磁盘、再交接高优即时扫描核验」策略，以磁盘真实状态作为唯一成功判据。
 - **渲染与转场优化**：自定义 Coil `Interceptor` 将 `.thumb` 磁盘检测下沉至后台线程；页面转场期间延迟非首屏网格解码，复用列表封面内存缓存键作为详情页占位并结合 GPU 图层透明度渐显消除闪烁；连续纵向阅读通过单页实测尺寸回报与 `dispatchRawDelta` 同步偏移补偿，避免异步加载高度变化导致的向上回弹。
 
@@ -88,7 +89,12 @@ cd PhotoManager
 
 ### 查看目录同步耗时
 
-在 Logcat 中筛选 `tag:SyncManager message:BENCH`，点击「一键同步」后查看从 `sync start` 到 `sync finished` 的记录。诊断日志统一使用 `Log.e`，方便在默认过滤其他级别的 EMUI 设备上采集。每遍历 500 个目录输出一次累计进度，`dfs=done` 是本次遍历的汇总。遍历和扫描会同时进行，`tailWaitMs` 只统计遍历结束后等待剩余任务的时间。
+在 Logcat 中筛选 `tag:SyncManager message:BENCH`，点击「一键同步」后查看从 `sync start` 到 `sync finished` 的记录。诊断日志统一使用 `Log.e`，方便在默认过滤其他级别的 EMUI 设备上采集。
+
+- 每完成 500 个目录输出一次进度。`walk=done` 汇总当前根的遍历结果，`workers=8` 表示目录读取并发上限，`elapsedMs` 是遍历实际耗时。各项 `SumMs` 是多路调用的累计耗时，可能大于实际耗时。
+- 每个根由一个协程接收目录路径并提交扫描任务。`enqueueSumMs` 是所有入队操作的累计耗时，`enqueueTailMs` 只统计遍历结束后等剩余目录入队的时间。
+- 每个根的 `wallMs` 包含遍历与入队（`walkMs`）、等待剩余任务（`tailWaitMs`）和清理失效索引（`cleanupMs`）。对比 `dirs` 和 `enqueued` 可检查目录数与入队数是否一致。
+- `sync finished` 的 `cost` 是所有根的同步总耗时。正式同步不执行实验页单独计时的内存快照构建。
 
 ### 目录扫描实验
 

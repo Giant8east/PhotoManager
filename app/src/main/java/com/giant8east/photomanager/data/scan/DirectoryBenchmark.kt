@@ -4,20 +4,14 @@ package com.giant8east.photomanager.data.scan
 import com.giant8east.photomanager.data.database.AlbumDao
 import com.giant8east.photomanager.util.LocalPaths
 import java.io.File
-import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class BenchmarkMode { WALK, ALBUMS, SNAPSHOT }
-
-internal class DirectoryWalk(val paths: Set<String>, val entryCount: Long, val listSumNs: Long)
 
 class DirectoryChanges(val unchanged: Int, val changed: Int, val unavailable: Int)
 
@@ -83,40 +77,6 @@ class DirectoryBenchmark @Inject constructor(
             )
         }
     }
-}
-
-/** 与当前同步一样按实际类型找子目录。每个目录是一个独立任务，同一时刻最多有指定数量的任务读盘。 */
-@OptIn(ExperimentalCoroutinesApi::class)
-internal suspend fun enumerateDirectories(
-    rootPath: String,
-    parallelism: Int,
-    onProgress: (Int) -> Unit = {}
-): DirectoryWalk {
-    val visited = ConcurrentHashMap.newKeySet<String>()
-    val entries = AtomicLong()
-    val listNs = AtomicLong()
-    val completed = AtomicInteger()
-    withContext(Dispatchers.IO.limitedParallelism(parallelism)) {
-        fun schedule(directory: File) {
-            launch {
-                val path = LocalPaths.normalize(directory.path)
-                if (visited.add(path)) {
-                    val start = System.nanoTime()
-                    // 触发：目录不存在或不可读时 listFiles 返回 null，不能记录成成功的空目录。
-                    val children = directory.listFiles() ?: throw IOException("无法读取目录 $path")
-                    listNs.addAndGet(System.nanoTime() - start)
-                    entries.addAndGet(children.size.toLong())
-                    for (child in children) {
-                        ensureActive()
-                        if (child.isDirectory) schedule(child)
-                    }
-                    onProgress(completed.incrementAndGet())
-                }
-            }
-        }
-        schedule(File(rootPath))
-    }
-    return DirectoryWalk(visited, entries.get(), listNs.get())
 }
 
 /** 固定数量的协程领取路径，即使属性读取切换调度器并挂起，也不会交出并发名额。 */
