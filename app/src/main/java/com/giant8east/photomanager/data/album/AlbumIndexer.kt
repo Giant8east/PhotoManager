@@ -149,7 +149,7 @@ class AlbumIndexer @Inject constructor(
             else newPhoto.copy(
                 id = oldPhoto.id,
                 albumId = existing.id
-                // 文件内容已变更，旧 width/height 失效，回落 newPhoto 默认值 0
+                // 文件内容或元数据已变更，旧 width/height 与动图检测结果均失效，回落 newPhoto 默认值
             )
         }
 
@@ -192,11 +192,10 @@ class AlbumIndexer @Inject constructor(
     }
 
     private companion object {
-        /** 比较文件元数据是否一致，保留数据库已有 ID 与图片记录。 */
+        /** 比较文件元数据是否一致（导入已不再检测非 GIF 动图头，避免因 isAnimated 差异误判为变更）。 */
         fun samePhotoMetadata(old: PhotoEntity, new: PhotoEntity): Boolean =
             old.sizeBytes == new.sizeBytes &&
-                old.modifiedAt == new.modifiedAt &&
-                old.isAnimated == new.isAnimated
+                old.modifiedAt == new.modifiedAt
 
         /**
          * 根据旧图片列表与旧阅读进度，计算新列表中最匹配的阅读下标：

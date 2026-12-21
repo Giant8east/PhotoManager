@@ -17,6 +17,7 @@ import com.giant8east.photomanager.data.album.AlbumSyncData
 import com.giant8east.photomanager.data.album.RefreshAlbumResult
 import com.giant8east.photomanager.data.database.AlbumEntity
 import com.giant8east.photomanager.data.database.AlbumTagEntity
+import com.giant8east.photomanager.data.media.AnimatedHeaderDetector
 import com.giant8east.photomanager.data.split.CollectionSplitAnalyzer
 import com.giant8east.photomanager.data.split.CollectionSplitPlan
 import com.giant8east.photomanager.data.split.CollectionSplitter
@@ -33,6 +34,7 @@ class AlbumDetailViewModel @AssistedInject constructor(
     private val albumSyncData: AlbumSyncData,
     private val splitAnalyzer: CollectionSplitAnalyzer,
     private val collectionSplitter: CollectionSplitter,
+    private val animatedHeaderDetector: AnimatedHeaderDetector,
     @ApplicationContext private val context: Context,
     @Assisted private val albumId: Long,
     @Assisted private val albumPath: String
@@ -51,6 +53,7 @@ class AlbumDetailViewModel @AssistedInject constructor(
     val isSplitting: Boolean get() = splitProgress != null
     private var loadJob: Job? = null
     private var refreshJob: Job? = null
+    private val requestedAnimatedIds = HashSet<Long>()
 
     init {
         observeAlbum()
@@ -77,6 +80,21 @@ class AlbumDetailViewModel @AssistedInject constructor(
 
     /** 读取失败后重新订阅 Room；不触发目录扫描。 */
     fun retryLoad() = observeAlbum()
+
+    /** 对即将展示或预加载的图片批量检测动图文件头并回写 Room，已检测或已提交的自动跳过。 */
+    fun ensureAnimatedDetected(photos: List<PhotoEntity>) {
+        val pending = photos.filter { animatedHeaderDetector.needsCheck(it) && requestedAnimatedIds.add(it.id) }
+        if (pending.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                animatedHeaderDetector.detectAndPersist(pending)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Failed to detect animated headers for album $albumId", error)
+            }
+        }
+    }
 
     fun refreshDirectory(onFinished: (Boolean) -> Unit) {
         if (refreshJob?.isActive == true) return

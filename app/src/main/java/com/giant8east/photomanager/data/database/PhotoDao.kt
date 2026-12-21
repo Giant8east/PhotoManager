@@ -27,4 +27,12 @@ interface PhotoDao {
 
     @Update
     suspend fun updatePhotos(photos: List<PhotoEntity>)
+
+    /** 批量标记已完成检测且确认是动图的记录。 */
+    @Query("UPDATE photos SET isAnimated = 1, animatedChecked = 1 WHERE id IN (:ids)")
+    suspend fun updatePhotosAnimatedTrue(ids: List<Long>)
+
+    /** 批量标记已完成检测且确认是静态图的记录。 */
+    @Query("UPDATE photos SET animatedChecked = 1 WHERE id IN (:ids)")
+    suspend fun updatePhotosAnimatedChecked(ids: List<Long>)
 }

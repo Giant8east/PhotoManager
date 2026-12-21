@@ -30,7 +30,7 @@ object DatabaseModule {
         PhotoDatabase::class.java,
         "photo_manager.db"
     )
-        .addMigrations(PhotoDatabase.MIGRATION_13_14)
+        .addMigrations(PhotoDatabase.MIGRATION_13_14, PhotoDatabase.MIGRATION_14_15)
         .build()
 
     @Provides

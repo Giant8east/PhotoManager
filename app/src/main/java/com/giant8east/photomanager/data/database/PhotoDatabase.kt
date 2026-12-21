@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AllowedDeviceEntity::class,
         AlbumTagEntity::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = false
 )
 abstract class PhotoDatabase : RoomDatabase() {
@@ -48,6 +48,13 @@ abstract class PhotoDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_album_tags_ns_value ON album_tags(namespace, value)"
                 )
+            }
+        }
+
+        /** v14 → v15：新增 `animatedChecked` 标记，支持动图头懒检测结果持久化并跳过重复读盘。 */
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE photos ADD COLUMN animatedChecked INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

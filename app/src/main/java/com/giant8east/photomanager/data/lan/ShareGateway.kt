@@ -4,6 +4,7 @@ package com.giant8east.photomanager.data.lan
 import com.giant8east.photomanager.data.album.AlbumShareData
 import com.giant8east.photomanager.data.database.AlbumEntity
 import com.giant8east.photomanager.data.database.PhotoEntity
+import com.giant8east.photomanager.data.media.AnimatedHeaderDetector
 import com.giant8east.photomanager.data.media.PhotoFormat
 import com.giant8east.photomanager.data.media.ThumbGenerator
 import com.giant8east.photomanager.data.settings.AlbumListSettingsData
@@ -26,7 +27,8 @@ import kotlinx.coroutines.flow.first
 class ShareGateway @Inject constructor(
     private val shareData: AlbumShareData,
     private val settingsData: AlbumListSettingsData,
-    private val thumbGenerator: ThumbGenerator
+    private val thumbGenerator: ThumbGenerator,
+    private val animatedHeaderDetector: AnimatedHeaderDetector
 ) : ShareDataSource {
 
     /**
@@ -72,8 +74,11 @@ class ShareGateway @Inject constructor(
         )
     }
 
-    override suspend fun photos(albumId: Long): List<LanPhotoDto> =
-        shareData.albumPhotos(albumId).map { photo -> photo.toDto() }
+    override suspend fun photos(albumId: Long): List<LanPhotoDto> {
+        val raw = shareData.albumPhotos(albumId)
+        val checked = animatedHeaderDetector.detectAndPersist(raw)
+        return checked.map { photo -> photo.toDto() }
+    }
 
     /** 媒体只暴露路径/文件名/大小；读取由路由的 respondFile 负责。 */
     override suspend fun mediaFile(photoId: Long): MediaFile? =

@@ -98,15 +98,21 @@ class DirectoryScanner @Inject constructor(
                 val size = entryAttrs.size()
                 totalSize += size
                 val format = PhotoFormat.fromFileName(entryName)
-                val isAnimated = format == PhotoFormat.GIF ||
-                    (format in ANIMATED_CANDIDATE_FORMATS && PhotoFormat.isAnimatedImage(entry))
+                // 实测导入阶段用 ImageDecoder 检测动图头会吃掉 95%+ 扫描耗时：
+                // GIF 直接标记为已检测动图；WebP/HEIC/HEIF/AVIF 延迟到详情页或共享读取时懒检测；其余格式一定是静态图
+                val isAnimated = format == PhotoFormat.GIF
+                val animatedChecked = format != PhotoFormat.WEBP &&
+                    format != PhotoFormat.HEIC &&
+                    format != PhotoFormat.HEIF &&
+                    format != PhotoFormat.AVIF
                 photos += PhotoEntity(
                     albumId = 0,
                     name = entryName,
                     contentUri = photoPath,
                     modifiedAt = formatEpochMillis(entryAttrs.lastModifiedTime().toMillis()),
                     sizeBytes = size,
-                    isAnimated = isAnimated
+                    isAnimated = isAnimated,
+                    animatedChecked = animatedChecked
                 )
             }
         }
@@ -149,13 +155,6 @@ class DirectoryScanner @Inject constructor(
     private companion object {
         const val WALK_PARALLELISM = 8
         const val NO_MEDIA_FILE_NAME = ".nomedia"
-
-        val ANIMATED_CANDIDATE_FORMATS = setOf(
-            PhotoFormat.WEBP,
-            PhotoFormat.HEIC,
-            PhotoFormat.HEIF,
-            PhotoFormat.AVIF
-        )
 
         /** 扫描只按扩展名识别类型，与删除器共用 [PhotoFormat] 作为唯一口径，不预解码或过滤零字节、损坏及透明图片。 */
         fun isImageFile(file: File): Boolean =

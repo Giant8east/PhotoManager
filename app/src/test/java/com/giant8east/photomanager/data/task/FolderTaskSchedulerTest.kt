@@ -129,7 +129,8 @@ class FolderTaskSchedulerTest {
 
     @Test
     fun scanImmediateJumpsAheadOfQueuedScanRefresh() = runBlocking {
-        // 用 4 个占满 DATA_WORKERS 的扫描任务挡住队列，验证后入队的 SCAN_IMMEDIATE 优先于先入队的 SCAN_REFRESH 执行
+        // 用 DATA_WORKERS 个占满数据车道的扫描任务挡住队列，验证后入队的 SCAN_IMMEDIATE 优先于先入队的 SCAN_REFRESH 执行
+        val workerCount = FolderTaskScheduler.DATA_WORKERS
         val blockerGate = CompletableDeferred<Unit>()
         val blockersStarted = AtomicInteger(0)
         val allBlockersRunning = CompletableDeferred<Unit>()
@@ -140,7 +141,7 @@ class FolderTaskSchedulerTest {
             mapOf(
                 TaskKind.SCAN_REFRESH to handler { task, _ ->
                     if (task.path.startsWith("/block/")) {
-                        if (blockersStarted.incrementAndGet() == 4) {
+                        if (blockersStarted.incrementAndGet() == workerCount) {
                             allBlockersRunning.complete(Unit)
                         }
                         blockerGate.await()
@@ -156,7 +157,7 @@ class FolderTaskSchedulerTest {
             )
         )
 
-        val blockers = (1..4).map { i ->
+        val blockers = (1..workerCount).map { i ->
             scheduler.enqueue(FolderTask("/block/$i", TaskKind.SCAN_REFRESH))
         }
         allBlockersRunning.await()

@@ -2,6 +2,7 @@
 package com.giant8east.photomanager.pages.albumdetail
 
 import android.annotation.SuppressLint
+import android.content.Context
 import com.giant8east.photomanager.ui.state.PageContent
 import android.text.format.Formatter
 import com.giant8east.photomanager.R
@@ -29,8 +30,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import coil.decode.BitmapFactoryDecoder
 import coil.imageLoader
 import coil.memory.MemoryCache
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.giant8east.photomanager.data.database.AlbumEntity
 import com.giant8east.photomanager.data.database.AlbumTagEntity
 import com.giant8east.photomanager.data.database.PhotoEntity
@@ -45,12 +49,15 @@ import com.giant8east.photomanager.ui.format.rememberAlbumModifiedTimeText
 import com.giant8east.photomanager.ui.theme.appColors
 import com.giant8east.photomanager.pages.photoviewer.PhotoViewerPage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val THUMBNAIL_DECODE_WIDTH_PX = 360
 private const val THUMBNAIL_DECODE_HEIGHT_PX = 540
-// 详情页分阶段错峰加载：网格固定在 Hero 显示后再延后 1s 加载；Hero 延后时长由调用方按本地/远端分别指定
+// 详情页分阶段错峰加载：网格在 Hero 显示后再延后 500ms 展示，同时在此窗口预加载首屏及下方若干行
 private const val GRID_REVEAL_DELAY_MILLIS = 500L
+private const val PRELOAD_INITIAL_ROWS = 4
+private const val PRELOAD_LOOKAHEAD_ROWS = 3
 
 private enum class DetailRevealStage {
     LOADING,
@@ -60,6 +67,18 @@ private enum class DetailRevealStage {
 
 private fun photoThumbnailCacheKey(thumbnailUri: String, modifiedAt: String?): String =
     "$thumbnailUri|$modifiedAt|gallery-static"
+
+private fun buildThumbnailPreloadRequest(
+    context: Context,
+    uri: String,
+    memoryCacheKey: String
+): ImageRequest = ImageRequest.Builder(context)
+    .data(uri)
+    .decoderFactory(BitmapFactoryDecoder.Factory())
+    .size(THUMBNAIL_DECODE_WIDTH_PX, THUMBNAIL_DECODE_HEIGHT_PX)
+    .precision(Precision.INEXACT)
+    .memoryCacheKey(memoryCacheKey)
+    .build()
 
 @Composable
 fun AlbumDetailPage(
@@ -72,6 +91,19 @@ fun AlbumDetailPage(
 ) {
     BackHandler { navigator.pop() }
     PageContent(viewModel.state, onRetry = viewModel::retryLoad) { content ->
+        val context = LocalContext.current
+        val preloadedThumbIds = remember(content.album.id) { HashSet<Long>() }
+        val onPreloadRange: (List<PhotoEntity>) -> Unit = { slice ->
+            viewModel.ensureAnimatedDetected(slice)
+            val imageLoader = context.imageLoader
+            val memoryCache = imageLoader.memoryCache
+            for (photo in slice) {
+                if (!preloadedThumbIds.add(photo.id)) continue
+                val key = photoThumbnailCacheKey(photo.contentUri, photo.modifiedAt)
+                if (memoryCache?.get(MemoryCache.Key(key)) != null) continue
+                imageLoader.enqueue(buildThumbnailPreloadRequest(context, photo.contentUri, key))
+            }
+        }
         AlbumDetailContent(
             navigator = navigator,
             content = content,
@@ -82,6 +114,7 @@ fun AlbumDetailPage(
             onToggleHidden = viewModel::toggleHidden,
             onSplitCollections = viewModel::analyzeSplitCollections,
             onTagClick = onTagClick,
+            onPreloadRange = onPreloadRange,
             onOpenViewer = { index ->
                 navigator.pushTo(useSafeArea = false) {
                     PhotoViewerPage(navigator, content.album.id, index)
@@ -222,7 +255,9 @@ internal fun AlbumDetailContent(
     // 未命中缓存时转场结束后展示 Hero 区域的等待时长（本地 0ms，远端 1000ms）
     heroRevealDelayMillis: Long = 0L,
     // 网格预览图地址：默认直接使用原图路径，远端页通过 ?preview=true 请求降采样缩略图
-    thumbnailUriFor: (PhotoEntity) -> String = { it.contentUri }
+    thumbnailUriFor: (PhotoEntity) -> String = { it.contentUri },
+    // 本地详情页可选传入预加载回调（提前预解码缩略图并触发动图头懒检测）；远端页传 null 避免额外网络请求
+    onPreloadRange: ((List<PhotoEntity>) -> Unit)? = null
 ) {
     val currentAlbum = content.album
     val photos = content.photos
@@ -274,6 +309,8 @@ internal fun AlbumDetailContent(
                     }
                 )
             }
+            val currentPhotos by rememberUpdatedState(photos)
+            val currentOnPreloadRange by rememberUpdatedState(onPreloadRange)
             LaunchedEffect(isTransitioning) {
                 if (isTransitioning) return@LaunchedEffect
                 if (revealStage == DetailRevealStage.LOADING) {
@@ -281,6 +318,11 @@ internal fun AlbumDetailContent(
                     revealStage = DetailRevealStage.HERO_ONLY
                 }
                 if (revealStage == DetailRevealStage.HERO_ONLY) {
+                    val preload = currentOnPreloadRange
+                    if (preload != null && currentPhotos.isNotEmpty()) {
+                        val initialCount = minOf(currentPhotos.size, columns * PRELOAD_INITIAL_ROWS)
+                        preload(currentPhotos.subList(0, initialCount))
+                    }
                     delay(GRID_REVEAL_DELAY_MILLIS.milliseconds)
                     revealStage = DetailRevealStage.GRID_READY
                 }
@@ -292,6 +334,25 @@ internal fun AlbumDetailContent(
                 }
             } else {
                 val listState = rememberLazyListState()
+                if (onPreloadRange != null && revealStage == DetailRevealStage.GRID_READY) {
+                    LaunchedEffect(listState, photos.size, columns) {
+                        snapshotFlow {
+                            val visible = listState.layoutInfo.visibleItemsInfo
+                            val firstRow = visible.firstOrNull { it.index > 0 }?.index ?: 1
+                            val lastRow = visible.lastOrNull()?.index ?: 0
+                            firstRow to lastRow
+                        }.distinctUntilChanged().collect { (firstRow, lastRow) ->
+                            val list = currentPhotos
+                            if (list.isEmpty()) return@collect
+                            val startPhotoIdx = ((firstRow - 1) * columns).coerceIn(0, list.lastIndex)
+                            val endPhotoExclusive = (maxOf(0, lastRow) * columns + columns * PRELOAD_LOOKAHEAD_ROWS)
+                                .coerceIn(startPhotoIdx, list.size)
+                            if (endPhotoExclusive > startPhotoIdx) {
+                                currentOnPreloadRange?.invoke(list.subList(startPhotoIdx, endPhotoExclusive))
+                            }
+                        }
+                    }
+                }
                 AppLazyColumnScrollbar(state = listState) {
                     LazyColumn(Modifier.fillMaxSize(), state = listState) {
                         item(key = "header") {
