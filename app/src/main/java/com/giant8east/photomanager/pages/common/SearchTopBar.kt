@@ -29,12 +29,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.giant8east.photomanager.R
 import com.giant8east.photomanager.ui.theme.appColors
 
@@ -52,6 +56,8 @@ fun SearchTopBar(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onFocusChanged: (Boolean) -> Unit = {},
+    onSearchSubmit: () -> Unit = {},
+    onCardBoundsChanged: (IntRect) -> Unit = {},
     leadingContent: @Composable RowScope.() -> Unit = {},
     trailingContent: @Composable RowScope.() -> Unit = {}
 ) {
@@ -73,7 +79,20 @@ fun SearchTopBar(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .onGloballyPositioned { coords ->
+                            val pos = coords.positionInRoot()
+                            val left = pos.x.roundToInt()
+                            val top = pos.y.roundToInt()
+                            onCardBoundsChanged(
+                                IntRect(
+                                    left = left,
+                                    top = top,
+                                    right = left + coords.size.width,
+                                    bottom = top + coords.size.height
+                                )
+                            )
+                        },
                     shape = RoundedCornerShape(2.dp),
                     color = appColors.cardBackground,
                     tonalElevation = 0.dp,
@@ -95,7 +114,10 @@ fun SearchTopBar(
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(
-                                onSearch = { focusManager.clearFocus() }
+                                onSearch = {
+                                    onSearchSubmit()
+                                    focusManager.clearFocus()
+                                }
                             ),
                             textStyle = SearchTextStyle.copy(
                                 color = MaterialTheme.colorScheme.onSurface

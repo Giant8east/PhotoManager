@@ -43,6 +43,12 @@ const val DEFAULT_PAGE_LIMIT = 60
 /** 单页上限：limit 超过它按它截断，避免一次请求要走完整个相册库。 */
 const val MAX_PAGE_LIMIT = 200
 
+/** Tag 自动补全默认返回条数（对齐 EhViewer）。 */
+const val DEFAULT_TAG_SUGGEST_LIMIT = 40
+
+/** Tag 自动补全单次上限。 */
+const val MAX_TAG_SUGGEST_LIMIT = 100
+
 /**
  * 业务错误码（与 HTTP 状态码是两回事）：
  * - HTTP 状态码在响应行里，表示"哪一类失败"（400/401/404…）；

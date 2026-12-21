@@ -13,6 +13,7 @@ import com.giant8east.photomanager.lan.protocol.LanAlbumListDto
 import com.giant8east.photomanager.lan.protocol.LanGroupDto
 import com.giant8east.photomanager.lan.protocol.LanGroupListDto
 import com.giant8east.photomanager.lan.protocol.LanPhotoDto
+import com.giant8east.photomanager.lan.protocol.LanTagDto
 import com.giant8east.photomanager.lan.protocol.albumCoverPath
 import com.giant8east.photomanager.lan.protocol.mediaPath
 import com.giant8east.photomanager.lan.server.AlbumListRequest
@@ -47,8 +48,11 @@ class ShareGateway @Inject constructor(
             groupId = request.groupId
         )
         val page = matched.page(request.offset, request.limit)
+        val tagsByAlbum = shareData.tagsByAlbumIds(page.map { it.id })
         return LanAlbumListDto(
-            albums = page.map { album -> album.toDto() },
+            albums = page.map { album -> album.toDto(tagsByAlbum[album.id].orEmpty().map {
+                LanTagDto(namespace = it.namespace, value = it.value)
+            }) },
             defaultSortField = hostSettings.sortField,
             defaultSortDescending = hostSettings.isDescending,
             sortField = appliedSort,
@@ -80,6 +84,18 @@ class ShareGateway @Inject constructor(
         return checked.map { photo -> photo.toDto() }
     }
 
+    override suspend fun tagSuggestions(
+        query: String,
+        namespace: String?,
+        limit: Int
+    ): List<LanTagDto> = shareData.tagSuggestions(query, namespace, limit).map { item ->
+        LanTagDto(
+            namespace = item.namespace,
+            value = item.value,
+            albumCount = item.albumCount
+        )
+    }
+
     /** 媒体只暴露路径/文件名/大小；读取由路由的 respondFile 负责。 */
     override suspend fun mediaFile(photoId: Long): MediaFile? =
         shareData.photo(photoId)?.let { photo ->
@@ -101,14 +117,16 @@ class ShareGateway @Inject constructor(
     }
 
     /** 封面直接指向 `/v1/albums/{id}/cover`，不再逐条查 photos 表（消除 N+1 查询）。 */
-    private fun AlbumEntity.toDto(): LanAlbumDto = LanAlbumDto(
+    private fun AlbumEntity.toDto(tags: List<LanTagDto>): LanAlbumDto = LanAlbumDto(
         id = id,
         name = name,
         photoCount = photoCount,
         sizeBytes = totalSizeBytes,
         groupId = groupId,
         coverUrl = if (photoCount > 0) albumCoverPath(id) else null,
-        modifiedAt = modifiedAt
+        modifiedAt = modifiedAt,
+        displayTitle = displayTitle,
+        tags = tags
     )
 
     private fun PhotoEntity.toDto(): LanPhotoDto {

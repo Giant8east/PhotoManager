@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.IntRect
 import com.giant8east.photomanager.R
 import com.giant8east.photomanager.pages.common.SearchTopBar
 
@@ -21,6 +22,8 @@ internal fun AlbumTopBar(
     onSortClick: () -> Unit,
     onOpenSettings: () -> Unit,
     onFocusChanged: (Boolean) -> Unit = {},
+    onSearchSubmit: () -> Unit = {},
+    onCardBoundsChanged: (IntRect) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val iconTint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -31,6 +34,8 @@ internal fun AlbumTopBar(
         modifier = modifier,
         enabled = actionsEnabled,
         onFocusChanged = onFocusChanged,
+        onSearchSubmit = onSearchSubmit,
+        onCardBoundsChanged = onCardBoundsChanged,
         leadingContent = {
             IconButton(enabled = actionsEnabled, onClick = onSortClick) {
                 Icon(

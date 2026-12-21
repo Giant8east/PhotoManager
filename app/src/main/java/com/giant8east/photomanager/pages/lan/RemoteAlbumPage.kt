@@ -4,6 +4,8 @@ package com.giant8east.photomanager.pages.lan
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -39,10 +42,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -66,6 +75,7 @@ import com.giant8east.photomanager.pages.common.AppLazyColumnScrollbar
 import com.giant8east.photomanager.pages.common.DrawerHost
 import com.giant8east.photomanager.pages.common.ExpandableActionFab
 import com.giant8east.photomanager.pages.common.ExpandableFabAction
+import com.giant8east.photomanager.pages.common.SearchSuggestionsDropdown
 import com.giant8east.photomanager.pages.common.SearchTopBar
 import com.giant8east.photomanager.pages.common.SheetHost
 import com.giant8east.photomanager.pages.common.TopBarShadow
@@ -114,6 +124,11 @@ fun RemoteAlbumPage(
     }
 
     val actionsEnabled = !selection.isSelectionMode
+    val focusManager = LocalFocusManager.current
+    val density = LocalDensity.current
+    var isSearchFocused by remember { mutableStateOf(false) }
+    var containerBounds by remember { mutableStateOf<IntRect?>(null) }
+    var searchCardBounds by remember { mutableStateOf<IntRect?>(null) }
 
     DrawerHost(
         gesturesEnabled = actionsEnabled,
@@ -133,7 +148,21 @@ fun RemoteAlbumPage(
             )
         }
     ) {
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { coords ->
+                    val pos = coords.positionInRoot()
+                    val left = pos.x.roundToInt()
+                    val top = pos.y.roundToInt()
+                    containerBounds = IntRect(
+                        left = left,
+                        top = top,
+                        right = left + coords.size.width,
+                        bottom = top + coords.size.height
+                    )
+                }
+        ) {
             Column(
                 Modifier
                     .fillMaxSize()
@@ -145,6 +174,9 @@ fun RemoteAlbumPage(
                     searchInput = viewModel.searchInput,
                     onSearchInputChange = viewModel::onSearchInputChange,
                     enabled = actionsEnabled,
+                    onFocusChanged = { isSearchFocused = it },
+                    onSearchSubmit = viewModel::submitSearch,
+                    onCardBoundsChanged = { searchCardBounds = it },
                     leadingContent = {
                         IconButton(enabled = actionsEnabled, onClick = navigator::pop) {
                             Icon(
@@ -228,9 +260,57 @@ fun RemoteAlbumPage(
                         onRefresh = {
                             albums.refresh()
                             viewModel.refreshGroups()
+                        },
+                        onTagClick = { namespace, value ->
+                            viewModel.applyTagSearch(namespace, value)
+                            navigator.pop()
                         }
                     )
                     TopBarShadow(Modifier.align(Alignment.TopCenter))
+                }
+            }
+
+            val cardBounds = searchCardBounds
+            val rootBounds = containerBounds
+            if (isSearchFocused &&
+                actionsEnabled &&
+                viewModel.searchSuggestions.isNotEmpty() &&
+                cardBounds != null &&
+                rootBounds != null
+            ) {
+                val topDp = with(density) { (cardBounds.bottom - rootBounds.top).coerceAtLeast(0).toDp() }
+                val startDp = with(density) { (cardBounds.left - rootBounds.left).coerceAtLeast(0).toDp() }
+                val endDp = with(density) { (rootBounds.right - cardBounds.right).coerceAtLeast(0).toDp() }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(top = topDp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { focusManager.clearFocus() }
+                        )
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .imePadding()
+                        .padding(top = topDp, start = startDp, end = endDp, bottom = 8.dp),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    SearchSuggestionsDropdown(
+                        suggestions = viewModel.searchSuggestions,
+                        onHistoryClick = { query ->
+                            viewModel.selectHistorySuggestion(query)
+                            focusManager.clearFocus()
+                        },
+                        onHistoryLongClick = viewModel::deleteHistorySuggestion,
+                        onTagClick = { suggestion ->
+                            viewModel.selectTagSuggestion(suggestion)
+                            focusManager.clearFocus()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
 
@@ -277,7 +357,8 @@ private fun RemoteAlbumList(
     downloadTasks: Map<RemoteAlbumKey, RemoteDownloadTask>,
     downloadedAlbumIds: Set<Long>,
     onToggleDownload: (LanAlbumDto) -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onTagClick: (namespace: String, value: String) -> Unit
 ) {
     val context = LocalContext.current
     val refreshState = albums.loadState.refresh
@@ -343,7 +424,8 @@ private fun RemoteAlbumList(
                                     navigator = navigator,
                                     task = task,
                                     isDownloaded = album.id in downloadedAlbumIds,
-                                    onToggleDownload = { onToggleDownload(album) }
+                                    onToggleDownload = { onToggleDownload(album) },
+                                    onTagClick = onTagClick
                                 )
                             }
                         }

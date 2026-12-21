@@ -13,21 +13,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,21 +35,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.giant8east.photomanager.R
 import com.giant8east.photomanager.data.database.AlbumEntity
-import com.giant8east.photomanager.data.database.TagSuggestionItem
-import com.giant8east.photomanager.data.search.SearchQueryParser
 import com.giant8east.photomanager.navigation.AppNavigator
 import com.giant8east.photomanager.pages.common.AppLazyColumnScrollbar
 import com.giant8east.photomanager.pages.common.DrawerHost
+import com.giant8east.photomanager.pages.common.SearchSuggestionsDropdown
 import com.giant8east.photomanager.pages.common.SheetHost
 import com.giant8east.photomanager.pages.common.TopBarShadow
 import com.giant8east.photomanager.pages.common.rememberSheetStack
@@ -108,7 +106,10 @@ internal fun AlbumPage(
 
     val sheets = rememberSheetStack()
     val focusManager = LocalFocusManager.current
+    val density = LocalDensity.current
     var isSearchFocused by remember { mutableStateOf(false) }
+    var containerBounds by remember { mutableStateOf<IntRect?>(null) }
+    var searchCardBounds by remember { mutableStateOf<IntRect?>(null) }
 
     DrawerHost(
         gesturesEnabled = !selection.isSelectionMode,
@@ -139,7 +140,21 @@ internal fun AlbumPage(
             )
         }
     ) {
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { coords ->
+                    val pos = coords.positionInRoot()
+                    val left = pos.x.roundToInt()
+                    val top = pos.y.roundToInt()
+                    containerBounds = IntRect(
+                        left = left,
+                        top = top,
+                        right = left + coords.size.width,
+                        bottom = top + coords.size.height
+                    )
+                }
+        ) {
             Column(
                 Modifier
                     .fillMaxSize()
@@ -160,7 +175,9 @@ internal fun AlbumPage(
                         }
                     },
                     onOpenSettings = { navigator.pushTo { SettingPage(navigator) } },
-                    onFocusChanged = { isSearchFocused = it }
+                    onFocusChanged = { isSearchFocused = it },
+                    onSearchSubmit = viewModel::submitSearch,
+                    onCardBoundsChanged = { searchCardBounds = it }
                 )
                 Box(Modifier.weight(1f)) {
                     PageContent(
@@ -183,10 +200,7 @@ internal fun AlbumPage(
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onReorderBlocked = viewModel::notifyReorderBlocked,
                                     onTagClick = { namespace, value ->
-                                        viewModel.onSearchInputChange(
-                                            com.giant8east.photomanager.data.search.SearchQueryParser
-                                                .formatTagToken(namespace, value)
-                                        )
+                                        viewModel.applyTagSearch(namespace, value)
                                         navigator.pop()
                                     }
                                 )
@@ -216,98 +230,55 @@ internal fun AlbumPage(
                 }
             }
 
-            if (isSearchFocused && !selection.isSelectionMode && viewModel.authorSuggestions.isNotEmpty()) {
-                // 点击下拉框外部区域收起键盘与作者建议列表
+            val cardBounds = searchCardBounds
+            val rootBounds = containerBounds
+            if (isSearchFocused &&
+                !selection.isSelectionMode &&
+                viewModel.searchSuggestions.isNotEmpty() &&
+                cardBounds != null &&
+                rootBounds != null
+            ) {
+                val topDp = with(density) { (cardBounds.bottom - rootBounds.top).coerceAtLeast(0).toDp() }
+                val startDp = with(density) { (cardBounds.left - rootBounds.left).coerceAtLeast(0).toDp() }
+                val endDp = with(density) { (rootBounds.right - cardBounds.right).coerceAtLeast(0).toDp() }
+                // 点击下拉框外部区域收起键盘与建议列表
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .padding(top = 64.dp)
+                        .padding(top = topDp)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = { focusManager.clearFocus() }
                         )
                 )
-                AuthorSuggestionsDropdown(
-                    suggestions = viewModel.authorSuggestions,
-                    onSelect = { suggestion ->
-                        viewModel.selectAuthorSuggestion(suggestion)
-                        focusManager.clearFocus()
-                    },
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .padding(top = 56.dp, start = 18.dp, end = 18.dp)
-                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .imePadding()
+                        .padding(top = topDp, start = startDp, end = endDp, bottom = 8.dp),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    SearchSuggestionsDropdown(
+                        suggestions = viewModel.searchSuggestions,
+                        onHistoryClick = { query ->
+                            viewModel.selectHistorySuggestion(query)
+                            focusManager.clearFocus()
+                        },
+                        onHistoryLongClick = viewModel::deleteHistorySuggestion,
+                        onTagClick = { suggestion ->
+                            viewModel.selectTagSuggestion(suggestion)
+                            focusManager.clearFocus()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
 
             AlbumActionFab(selection = selection, dragState = dragState)
         }
 
         SheetHost(sheets)
-    }
-}
-
-/**
- * 复刻 EhViewer `widget_search_bar.xml` + `search_suggestion_item.xml` 的下拉候选列表：
- * 与上方搜索卡片无缝拼接（2dp 圆角、2dp 阴影、1dp 顶部分隔线与项间分隔线），每项两行展示标签语法与作者说明。
- */
-@Composable
-private fun AuthorSuggestionsDropdown(
-    suggestions: List<TagSuggestionItem>,
-    onSelect: (TagSuggestionItem) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val authorLabel = stringResource(R.string.tag_namespace_author)
-    val dividerColor = MaterialTheme.colorScheme.outlineVariant
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp),
-        color = appColors.cardBackground,
-        tonalElevation = 0.dp,
-        shadowElevation = 2.dp
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            HorizontalDivider(thickness = 1.dp, color = dividerColor)
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 280.dp)
-            ) {
-                itemsIndexed(
-                    items = suggestions,
-                    key = { _, item -> "${item.namespace}:${item.value}" }
-                ) { index, item ->
-                    if (index > 0) {
-                        HorizontalDivider(thickness = 1.dp, color = dividerColor)
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelect(item) }
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = SearchQueryParser.formatTagToken(item.namespace, item.value),
-                            fontSize = 16.sp,
-                            lineHeight = 22.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(bottom = 4.dp)
-                        )
-                        Text(
-                            text = "$authorLabel: ${item.value} (${item.albumCount})",
-                            fontSize = 14.sp,
-                            lineHeight = 18.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 

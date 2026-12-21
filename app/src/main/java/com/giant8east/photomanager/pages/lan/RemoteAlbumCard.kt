@@ -47,6 +47,7 @@ internal fun RemoteAlbumCard(
     task: RemoteDownloadTask?,
     isDownloaded: Boolean,
     onToggleDownload: () -> Unit,
+    onTagClick: ((namespace: String, value: String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -60,7 +61,7 @@ internal fun RemoteAlbumCard(
     val downloading = status as? RemoteDownloadStatus.Downloading
 
     AlbumCardFrame(
-        title = album.name,
+        title = album.displayTitle.ifEmpty { album.name },
         coverUri = coverUri,
         coverVersionKey = album.modifiedAt,
         selected = album.id in selection.selectedIds,
@@ -69,7 +70,12 @@ internal fun RemoteAlbumCard(
                 selection.toggle(album.id)
             } else {
                 navigator.pushTo {
-                    RemoteAlbumDetailPage(navigator = navigator, device = device, album = album)
+                    RemoteAlbumDetailPage(
+                        navigator = navigator,
+                        device = device,
+                        album = album,
+                        onTagClick = onTagClick
+                    )
                 }
             }
         },

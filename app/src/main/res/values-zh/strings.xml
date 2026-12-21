@@ -25,6 +25,8 @@
     <string name="album_detail_deleting">正在删除…</string>
     <string name="album_detail_local">本地相册</string>
     <string name="album_detail_modified">最后修改：%1$s</string>
+    <string name="album_detail_path">路径：%1$s</string>
+    <string name="album_detail_path_copied">已复制路径</string>
     <string name="album_detail_no_tags">暂无标签</string>
     <string name="tag_namespace_author">作者</string>
     <string name="tag_namespace_event">活动</string>
@@ -46,6 +48,16 @@
     <string name="album_split_progress_failed">%1$d 个文件移动失败</string>
     <string name="album_batch_split_success">已拆分 %1$d 个相册为 %2$d 个合集（移动 %3$d 张图片）</string>
     <string name="album_batch_split_partial">已拆分 %1$d 个合集（移动 %2$d 张图片），%3$d 个文件移动失败。</string>
+    <string name="album_batch_split_item_summary">%1$s（%2$d 合集 / %3$d 张）</string>
+    <string name="album_aggregate_dialog_title">聚合相册</string>
+    <string name="album_aggregate_summary">将把 %1$d 个相册中的约 %2$d 张图片聚合到：</string>
+    <string name="album_aggregate_target_label">目标目录路径</string>
+    <string name="album_aggregate_confirm">开始聚合</string>
+    <string name="album_aggregate_progress_dirs">已完成 %1$d / %2$d 个目录</string>
+    <string name="album_aggregate_progress_files">已移动 %1$d 张 · 跳过同名 %2$d · 已清理 %3$d 个空目录</string>
+    <string name="album_aggregate_success">已聚合 %1$d 张图片（清理 %2$d 个空目录）</string>
+    <string name="album_aggregate_partial">已移动 %1$d 张图片，跳过同名 %2$d 张，失败 %3$d 张，清理 %4$d 个空目录</string>
+    <string name="album_aggregate_invalid_target">请输入有效的目标目录路径</string>
     <string name="album_detail_photo_index">%1$d</string>
     <string name="album_detail_progress">%1$d/%2$dP</string>
     <string name="album_detail_read">阅读</string>

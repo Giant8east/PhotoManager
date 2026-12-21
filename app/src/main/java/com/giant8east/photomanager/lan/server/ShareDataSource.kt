@@ -4,6 +4,7 @@ package com.giant8east.photomanager.lan.server
 import com.giant8east.photomanager.lan.protocol.LanAlbumListDto
 import com.giant8east.photomanager.lan.protocol.LanGroupListDto
 import com.giant8east.photomanager.lan.protocol.LanPhotoDto
+import com.giant8east.photomanager.lan.protocol.LanTagDto
 import com.giant8east.photomanager.model.AlbumSortField
 import java.io.File
 
@@ -37,6 +38,9 @@ interface ShareDataSource {
     suspend fun groups(): LanGroupListDto
 
     suspend fun photos(albumId: Long): List<LanPhotoDto>
+
+    /** 按关键词与可选分类查询宿主标签补全建议。 */
+    suspend fun tagSuggestions(query: String, namespace: String?, limit: Int): List<LanTagDto> = emptyList()
 
     /** 图片不存在时返回 null，路由据此返回 404。 */
     suspend fun mediaFile(photoId: Long): MediaFile?

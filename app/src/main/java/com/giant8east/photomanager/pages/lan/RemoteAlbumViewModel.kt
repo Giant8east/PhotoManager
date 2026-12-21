@@ -24,6 +24,12 @@ import com.giant8east.photomanager.lan.client.LanEventStream
 import com.giant8east.photomanager.lan.client.RemoteAlbumPagingSource
 import com.giant8east.photomanager.lan.client.RemoteAlbumQuery
 import com.giant8east.photomanager.lan.protocol.LanAlbumDto
+import com.giant8east.photomanager.data.search.SearchHistoryData
+import com.giant8east.photomanager.data.search.SearchHistoryRules
+import com.giant8east.photomanager.data.search.SearchHistoryScope
+import com.giant8east.photomanager.data.search.SearchQueryParser
+import com.giant8east.photomanager.lan.protocol.LanTagDto
+import com.giant8east.photomanager.pages.common.SearchSuggestion
 import com.giant8east.photomanager.lan.protocol.LanDevice
 import com.giant8east.photomanager.lan.protocol.LanGroupDto
 import com.giant8east.photomanager.ui.state.UiText
@@ -61,7 +67,8 @@ class RemoteAlbumViewModel @Inject constructor(
     private val eventStream: LanEventStream,
     private val localAddress: LocalAddress,
     private val downloadManager: RemoteDownloadManager,
-    private val albumDao: AlbumDao
+    private val albumDao: AlbumDao,
+    private val searchHistoryData: SearchHistoryData
 ) : ViewModel() {
     /** 直接透传下载管理器的只读状态流，不额外写搬运协程（遵循 AGENTS.md）。 */
     val downloadTasks: StateFlow<Map<RemoteAlbumKey, RemoteDownloadTask>> = downloadManager.tasks
@@ -83,9 +90,21 @@ class RemoteAlbumViewModel @Inject constructor(
     var groupsMessage by mutableStateOf<UiText?>(null)
         private set
 
-    /** 搜索框内容：只在输入停止 [SEARCH_DEBOUNCE_MILLIS] 后才真正换查询，避免每敲一个字发一次请求。 */
+    /** 搜索框内容：仅在回车提交、点选历史/Tag 时触发远端查询，输入过程只刷新补全建议。 */
     var searchInput by mutableStateOf("")
         private set
+    private var rawSearchHistory by mutableStateOf<List<String>>(emptyList())
+    private var tagSuggestions by mutableStateOf<List<LanTagDto>>(emptyList())
+    /** 远端搜索下拉候选：本机保存的远端历史在前，宿主返回的 Tag 补全在后。 */
+    val searchSuggestions: List<SearchSuggestion>
+        get() {
+            val historyItems = SearchHistoryRules.filter(rawSearchHistory, searchInput)
+                .map(SearchSuggestion::History)
+            val tagItems = tagSuggestions.map {
+                SearchSuggestion.Tag(it.namespace, it.value, it.albumCount)
+            }
+            return historyItems + tagItems
+        }
 
     /** 远端默认按"自定义"（对方的手动顺序）排序，与本地相册页的默认一致；换字段时字段与方向一起发。 */
     var sortField by mutableStateOf(AlbumSortField.CUSTOM)
@@ -93,7 +112,7 @@ class RemoteAlbumViewModel @Inject constructor(
     var isDescending by mutableStateOf(AlbumSortField.CUSTOM.defaultDescending)
         private set
 
-    private var searchJob: Job? = null
+    private var suggestionJob: Job? = null
     private var groupsJob: Job? = null
     private var downloadedJob: Job? = null
 
@@ -137,6 +156,14 @@ class RemoteAlbumViewModel @Inject constructor(
         }
         .cachedIn(viewModelScope)
 
+    init {
+        viewModelScope.launch {
+            searchHistoryData.observeHistory(SearchHistoryScope.REMOTE).collect {
+                rawSearchHistory = it
+            }
+        }
+    }
+
     fun load(target: LanDevice) {
         if (device == target && queries.value != null) return
         device = target
@@ -175,12 +202,85 @@ class RemoteAlbumViewModel @Inject constructor(
     }
 
     fun onSearchInputChange(value: String) {
+        if (searchInput == value) return
         searchInput = value
-        // 每敲一个字都取消上一个等待中的任务：只有最后一次输入会真正发出去
-        searchJob?.cancel()
-        searchJob = viewModelScope.launch {
-            delay(SEARCH_DEBOUNCE_MILLIS)
-            rebuildQuery()
+        refreshTagSuggestions(value)
+    }
+
+    fun submitSearch() {
+        val trimmed = searchInput.trim()
+        if (trimmed.isNotEmpty()) {
+            recordSearchQuery(trimmed)
+        }
+        suggestionJob?.cancel()
+        tagSuggestions = emptyList()
+        rebuildQuery()
+    }
+
+    fun applyTagSearch(namespace: String, value: String) {
+        val token = SearchQueryParser.formatTagToken(namespace, value)
+        recordSearchQuery(token)
+        suggestionJob?.cancel()
+        tagSuggestions = emptyList()
+        searchInput = token
+        rebuildQuery()
+    }
+
+    fun selectHistorySuggestion(query: String) {
+        recordSearchQuery(query)
+        suggestionJob?.cancel()
+        tagSuggestions = emptyList()
+        searchInput = query
+        rebuildQuery()
+    }
+
+    fun deleteHistorySuggestion(query: String) {
+        viewModelScope.launch {
+            searchHistoryData.removeQuery(SearchHistoryScope.REMOTE, query)
+        }
+    }
+
+    fun selectTagSuggestion(suggestion: SearchSuggestion.Tag) {
+        val updated = SearchQueryParser.replaceTrailingWithTag(
+            rawInput = searchInput,
+            namespace = suggestion.namespace,
+            value = suggestion.value
+        )
+        recordSearchQuery(updated)
+        suggestionJob?.cancel()
+        tagSuggestions = emptyList()
+        searchInput = updated
+        rebuildQuery()
+    }
+
+    private fun recordSearchQuery(query: String) {
+        viewModelScope.launch {
+            searchHistoryData.addQuery(SearchHistoryScope.REMOTE, query)
+        }
+    }
+
+    private fun refreshTagSuggestions(input: String) {
+        suggestionJob?.cancel()
+        val host = device ?: return
+        val target = SearchQueryParser.extractSuggestionTarget(input)
+        if (target == null) {
+            tagSuggestions = emptyList()
+            return
+        }
+        suggestionJob = viewModelScope.launch {
+            delay(TAG_SUGGEST_DEBOUNCE_MILLIS)
+            runCatching {
+                lanClient.tagSuggestions(
+                    device = host,
+                    query = target.keyword,
+                    namespace = target.namespace
+                )
+            }.onSuccess {
+                tagSuggestions = it
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                tagSuggestions = emptyList()
+            }
         }
     }
 
@@ -308,8 +408,8 @@ class RemoteAlbumViewModel @Inject constructor(
         /** 与服务端默认页大小无关：Paging 每页 30 条，服务端只是上限 200。 */
         const val PAGE_SIZE = 30
 
-        /** 输入停顿多久才发请求：太短会在打字中途反复换 Pager，太长会显得卡。 */
-        const val SEARCH_DEBOUNCE_MILLIS = 300L
+        /** 远端 Tag 自动补全轻防抖，避免每个按键都发一次局域网请求。 */
+        const val TAG_SUGGEST_DEBOUNCE_MILLIS = 150L
 
         /** 第一次重连的间隔，之后每次翻倍。 */
         const val BASE_RECONNECT_DELAY_MILLIS = 1_000L

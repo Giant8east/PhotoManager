@@ -40,6 +40,10 @@ class CollectionFileNameParserTest {
         assertNull(CollectionFileNameParser.parseCollectionFile(".thumb"))
         assertNull(CollectionFileNameParser.parseCollectionFile("random_image.png"))
         assertNull(CollectionFileNameParser.parseCollectionFile("photo_2025.png"))
+        assertNull(CollectionFileNameParser.parseCollectionFile("IMG_20261201.jpg"))
+        assertNull(CollectionFileNameParser.parseCollectionFile("Screenshot_20261201.png"))
+        assertNull(CollectionFileNameParser.parseCollectionFile("ComfyUI_00001.png"))
+        assertNull(CollectionFileNameParser.parseCollectionFile("wx_camera_1700000000.jpg"))
     }
 
     @Test

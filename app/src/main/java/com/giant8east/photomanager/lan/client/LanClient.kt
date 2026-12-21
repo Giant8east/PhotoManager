@@ -4,9 +4,11 @@ package com.giant8east.photomanager.lan.client
 import com.giant8east.photomanager.model.AlbumSortField
 import com.giant8east.photomanager.lan.protocol.API_PREFIX
 import com.giant8east.photomanager.lan.protocol.DEFAULT_PAGE_LIMIT
+import com.giant8east.photomanager.lan.protocol.DEFAULT_TAG_SUGGEST_LIMIT
 import com.giant8east.photomanager.lan.protocol.LanAlbumListDto
 import com.giant8east.photomanager.lan.protocol.LanGroupListDto
 import com.giant8east.photomanager.lan.protocol.LanPhotoDto
+import com.giant8east.photomanager.lan.protocol.LanTagDto
 import com.giant8east.photomanager.lan.protocol.LanDevice
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -48,6 +50,20 @@ class LanClient @Inject constructor(
 
     suspend fun photos(device: LanDevice, albumId: Long): List<LanPhotoDto> = withAuth(device) {
         http.api.photos(http.url(device.address, "$API_PREFIX/albums/$albumId/photos"))
+    }
+
+    suspend fun tagSuggestions(
+        device: LanDevice,
+        query: String,
+        namespace: String? = null,
+        limit: Int = DEFAULT_TAG_SUGGEST_LIMIT
+    ): List<LanTagDto> = withAuth(device) {
+        http.api.tagSuggestions(
+            url = http.url(device.address, "$API_PREFIX/tags/suggest"),
+            query = query,
+            namespace = namespace,
+            limit = limit
+        )
     }
 
     /**

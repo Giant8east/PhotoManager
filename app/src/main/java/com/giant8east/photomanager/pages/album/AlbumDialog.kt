@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,6 +19,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,12 +34,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.giant8east.photomanager.R
 import com.giant8east.photomanager.data.delete.DeleteResult
+import com.giant8east.photomanager.data.split.CollectionAggregator
 import com.giant8east.photomanager.pages.common.AppDialog
 import com.giant8east.photomanager.pages.common.AppLazyColumnScrollbar
 import com.giant8east.photomanager.pages.common.LocalDialogStack
@@ -345,9 +349,18 @@ internal fun AlbumSplitDialog(
             }
         }
         is BatchSplitState.Preview -> {
-            val targetAlbums = splitState.splittableAlbumCount(includeSinglePage)
-            val totalCollections = splitState.totalCollections(includeSinglePage)
-            val totalFiles = splitState.totalFiles(includeSinglePage)
+            var checkedIds by remember(splitState.items) {
+                mutableStateOf(splitState.items.map { it.album.id }.toSet())
+            }
+            val checkedItems = splitState.items.filter { it.album.id in checkedIds }
+            val targetAlbums = checkedItems.count { it.plan.selectedGroups(includeSinglePage).isNotEmpty() }
+            val totalCollections = checkedItems.sumOf { it.plan.selectedGroups(includeSinglePage).size }
+            val totalFiles = checkedItems.sumOf { item ->
+                item.plan.selectedGroups(includeSinglePage).sumOf { it.files.size }
+            }
+            val unmatchedCount = checkedItems.sumOf { it.plan.unmatchedCount }
+            val singlePageCount = checkedItems.sumOf { it.plan.singlePageGroupCount }
+            val listState = rememberLazyListState()
             AppDialog(
                 title = stringResource(R.string.album_split_dialog_title),
                 buttons = { close ->
@@ -360,7 +373,7 @@ internal fun AlbumSplitDialog(
                         Text(stringResource(R.string.album_cancel))
                     }
                     TextButton(
-                        onClick = { viewModel.confirmBatchSplit(includeSinglePage) },
+                        onClick = { viewModel.confirmBatchSplit(checkedIds, includeSinglePage) },
                         enabled = totalCollections > 0,
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = appColors.actionText
@@ -370,17 +383,61 @@ internal fun AlbumSplitDialog(
                     }
                 }
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         stringResource(
                             R.string.album_batch_split_summary,
                             targetAlbums,
                             totalCollections,
                             totalFiles,
-                            splitState.unmatchedCount
+                            unmatchedCount
                         ),
-                        style = MaterialTheme.typography.bodyLarge.copy(letterSpacing = 0.sp)
+                        style = MaterialTheme.typography.bodyMedium.copy(letterSpacing = 0.sp)
                     )
+                    // 列出所有将被拆分的相册，支持一眼识别并取消误选目录（如人工整理目录）
+                    AppLazyColumnScrollbar(state = listState) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 200.dp)
+                        ) {
+                            items(splitState.items, key = { it.album.id }) { item ->
+                                val isChecked = item.album.id in checkedIds
+                                val groups = item.plan.selectedGroups(includeSinglePage)
+                                val fileCount = groups.sumOf { it.files.size }
+                                val label = item.album.displayTitle.ifBlank { item.album.name }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            checkedIds = if (isChecked) checkedIds - item.album.id else checkedIds + item.album.id
+                                        }
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = isChecked,
+                                        onCheckedChange = { checked ->
+                                            checkedIds = if (checked) checkedIds + item.album.id else checkedIds - item.album.id
+                                        }
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            R.string.album_batch_split_item_summary,
+                                            label,
+                                            groups.size,
+                                            fileCount
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (splitState.skippedAlbums > 0) {
                         Text(
                             stringResource(R.string.album_batch_split_skipped, splitState.skippedAlbums),
@@ -388,7 +445,7 @@ internal fun AlbumSplitDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (splitState.singlePageCount > 0) {
+                    if (singlePageCount > 0) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -403,7 +460,7 @@ internal fun AlbumSplitDialog(
                             Text(
                                 stringResource(
                                     R.string.album_split_include_single,
-                                    splitState.singlePageCount
+                                    singlePageCount
                                 ),
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -486,6 +543,161 @@ internal fun AlbumSplitDialog(
                             splitState.failedFiles
                         ),
                         color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 多选相册的极简聚合弹窗：预填共同父目录 → 原子移动（不覆盖同名）→ 清理空目录并重扫。 */
+@Composable
+internal fun AlbumAggregateDialog(
+    selection: AlbumSelectionState,
+    viewModel: AlbumViewModel = hiltViewModel()
+) {
+    val context = LocalContext.current
+    val dialogs = LocalDialogStack.current
+    val aggregateState = viewModel.batchAggregateState
+    val selectedAlbums = remember(selection.selectedIds, viewModel.albums) {
+        viewModel.albums.filter { it.id in selection.selectedIds }
+    }
+    val initialTarget = remember(selectedAlbums) {
+        val paths = selectedAlbums.map { it.albumPath }
+        CollectionAggregator.resolveCommonParent(paths) ?: paths.firstOrNull().orEmpty()
+    }
+    var targetPath by remember(initialTarget) { mutableStateOf(initialTarget) }
+
+    DisposableEffect(Unit) {
+        onDispose { viewModel.resetBatchAggregate() }
+    }
+
+    LaunchedEffect(aggregateState) {
+        if (aggregateState is BatchAggregateState.Done &&
+            aggregateState.failedFiles == 0 &&
+            aggregateState.skippedExisting == 0
+        ) {
+            selection.clear()
+            val msg = context.getString(
+                R.string.album_aggregate_success,
+                aggregateState.movedFiles,
+                aggregateState.removedEmptyDirs
+            )
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            dialogs.pop()
+        }
+    }
+
+    when (aggregateState) {
+        is BatchAggregateState.Idle -> {
+            val totalPhotos = selectedAlbums.sumOf { it.photoCount }
+            AppDialog(
+                title = stringResource(R.string.album_aggregate_dialog_title),
+                buttons = { close ->
+                    TextButton(
+                        onClick = close,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    ) {
+                        Text(stringResource(R.string.album_cancel))
+                    }
+                    TextButton(
+                        onClick = { viewModel.confirmBatchAggregate(selection.selectedIds, targetPath) },
+                        enabled = targetPath.trim().startsWith("/"),
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = appColors.actionText
+                        )
+                    ) {
+                        Text(stringResource(R.string.album_aggregate_confirm))
+                    }
+                }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        stringResource(
+                            R.string.album_aggregate_summary,
+                            selectedAlbums.size,
+                            totalPhotos
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    OutlinedTextField(
+                        value = targetPath,
+                        onValueChange = { targetPath = it },
+                        label = { Text(stringResource(R.string.album_aggregate_target_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+        is BatchAggregateState.Running -> {
+            AppDialog(
+                title = stringResource(R.string.album_aggregate_dialog_title),
+                dismissible = false
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            stringResource(
+                                R.string.album_aggregate_progress_dirs,
+                                aggregateState.completedDirs,
+                                aggregateState.totalDirs
+                            )
+                        )
+                    }
+                    Text(
+                        stringResource(
+                            R.string.album_aggregate_progress_files,
+                            aggregateState.movedFiles,
+                            aggregateState.skippedExisting,
+                            aggregateState.removedEmptyDirs
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        is BatchAggregateState.Done -> {
+            if (aggregateState.failedFiles > 0 || aggregateState.skippedExisting > 0) {
+                AppDialog(
+                    title = stringResource(R.string.album_aggregate_dialog_title),
+                    buttons = { _ ->
+                        TextButton(
+                            onClick = {
+                                selection.clear()
+                                dialogs.pop()
+                            },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = appColors.actionText
+                            )
+                        ) {
+                            Text(stringResource(R.string.album_confirm))
+                        }
+                    }
+                ) {
+                    Text(
+                        stringResource(
+                            R.string.album_aggregate_partial,
+                            aggregateState.movedFiles,
+                            aggregateState.skippedExisting,
+                            aggregateState.failedFiles,
+                            aggregateState.removedEmptyDirs
+                        ),
+                        color = if (aggregateState.failedFiles > 0) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
                     )
                 }
             }

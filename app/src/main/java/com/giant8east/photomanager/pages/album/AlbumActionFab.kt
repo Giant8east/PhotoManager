@@ -3,6 +3,7 @@ package com.giant8east.photomanager.pages.album
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CallMerge
 import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Visibility
@@ -77,6 +78,14 @@ internal fun AlbumActionFab(
                 onClick = {
                     if (hasSelection) {
                         dialogs.show { AlbumSplitDialog(selection = selection) }
+                    }
+                }
+            ),
+            ExpandableFabAction(
+                imageVector = Icons.Filled.CallMerge,
+                onClick = {
+                    if (hasSelection) {
+                        dialogs.show { AlbumAggregateDialog(selection = selection) }
                     }
                 }
             ),

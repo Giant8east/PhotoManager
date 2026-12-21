@@ -31,12 +31,20 @@ data class ErrorDto(
     val message: String
 )
 
+/** 结构化标签的线上表示：同时用于相册详情展示与 `/v1/tags/suggest` 自动补全。 */
+@Serializable
+data class LanTagDto(
+    val namespace: String,
+    val value: String,
+    val albumCount: Int = 0
+)
+
 /**
  * 相册的线上表示。
  *
  * 说明：这里刻意不放 Room 实体（AlbumEntity）的字段，只保留协议需要的部分；
  * `coverUrl` 是相对路径（如 `/v1/media/968`），客户端自己拼 baseUrl。
- * 字段都不给默认值：让 JSON 里每个字段都出现，契约更稳定、测试更容易断言。
+ * `displayTitle` 与 `tags` 给默认值以向后兼容旧版宿主 JSON。
  */
 @Serializable
 data class LanAlbumDto(
@@ -46,7 +54,9 @@ data class LanAlbumDto(
     val sizeBytes: Long,
     val groupId: Long?,
     val coverUrl: String?,
-    val modifiedAt: String?
+    val modifiedAt: String?,
+    val displayTitle: String = "",
+    val tags: List<LanTagDto> = emptyList()
 )
 
 /** 分组本身及其相册数量（收藏视图不参与共享）。 */

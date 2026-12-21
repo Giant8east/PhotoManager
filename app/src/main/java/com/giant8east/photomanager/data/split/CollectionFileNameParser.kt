@@ -22,6 +22,10 @@ object CollectionFileNameParser {
     private val COLLECTION_FILE_WITH_PAGE_REGEX = Regex("""^(.+)_(\d+)_p(\d+)\.[^.]+$""", RegexOption.IGNORE_CASE)
     // 无 _p 页码后缀的单图兜底：要求作品 ID 至少 5 位数字，避免把普通日期/序号文件误判为合集
     private val COLLECTION_FILE_NO_PAGE_REGEX = Regex("""^(.+)_(\d{5,})\.[^.]+$""", RegexOption.IGNORE_CASE)
+    // 常见相机/截图/AI 出图前缀，即使末尾带 5 位以上数字也不视为 Pixiv 作品 ID
+    private val NON_COLLECTION_PREFIXES = listOf(
+        "img_", "screenshot_", "comfyui_", "wx_camera_", "mmexport", "vid_", "pxl_", "dsc_", "dcim_"
+    )
     private val ILLEGAL_DIR_CHARS = Regex("""[\\/:*?"<>|\u0000-\u001F]""")
     private val BRACKET_CHARS = Regex("""[\[\]]""")
     private val MULTI_SPACE_REGEX = Regex("""\s+""")
@@ -50,6 +54,8 @@ object CollectionFileNameParser {
                 pageNumber = page
             )
         }
+        val lowerTrimmed = trimmed.lowercase()
+        if (NON_COLLECTION_PREFIXES.any { lowerTrimmed.startsWith(it) }) return null
         val noPage = COLLECTION_FILE_NO_PAGE_REGEX.matchEntire(trimmed) ?: return null
         val title = noPage.groupValues[1].trim()
         val collectionId = noPage.groupValues[2]

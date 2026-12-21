@@ -4,6 +4,7 @@ package com.giant8east.photomanager.lan.client
 import com.giant8east.photomanager.lan.protocol.LanAlbumListDto
 import com.giant8east.photomanager.lan.protocol.LanGroupListDto
 import com.giant8east.photomanager.lan.protocol.LanPhotoDto
+import com.giant8east.photomanager.lan.protocol.LanTagDto
 import com.giant8east.photomanager.lan.protocol.TOKEN_HEADER
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
@@ -37,6 +38,14 @@ interface LanApi {
 
     @GET
     suspend fun photos(@Url url: String): List<LanPhotoDto>
+
+    @GET
+    suspend fun tagSuggestions(
+        @Url url: String,
+        @Query("q") query: String,
+        @Query("ns") namespace: String?,
+        @Query("limit") limit: Int
+    ): List<LanTagDto>
 }
 
 /**

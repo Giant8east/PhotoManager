@@ -3,6 +3,7 @@ package com.giant8east.photomanager.pages.albumdetail
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.widget.Toast
 import com.giant8east.photomanager.ui.state.PageContent
 import android.text.format.Formatter
 import com.giant8east.photomanager.R
@@ -23,9 +24,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -596,6 +599,9 @@ private fun AlbumDetailHeader(
         DetailDivider()
     }
 
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val pathCopiedText = stringResource(R.string.album_detail_path_copied)
     Column(
         Modifier.padding(horizontal = 32.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -608,7 +614,7 @@ private fun AlbumDetailHeader(
                 album.photoCount
                 )
             )
-            Text(Formatter.formatFileSize(LocalContext.current, album.totalSizeBytes))
+            Text(Formatter.formatFileSize(context, album.totalSizeBytes))
         }
         Text(stringResource(
                 R.string.album_detail_modified,
@@ -616,6 +622,20 @@ private fun AlbumDetailHeader(
             ),
             style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
         )
+        if (album.albumPath.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.album_detail_path, album.albumPath),
+                style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        clipboard.setText(AnnotatedString(album.albumPath))
+                        Toast.makeText(context, pathCopiedText, Toast.LENGTH_SHORT).show()
+                    }
+            )
+        }
     }
 
     Column {

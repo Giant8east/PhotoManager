@@ -19,8 +19,13 @@ import com.giant8east.photomanager.data.database.AlbumEntity
 import com.giant8east.photomanager.data.database.GroupWithAlbumCount
 import com.giant8east.photomanager.data.database.TagSuggestionItem
 import com.giant8east.photomanager.data.delete.DeleteState
+import com.giant8east.photomanager.data.search.SearchHistoryData
+import com.giant8east.photomanager.data.search.SearchHistoryRules
+import com.giant8east.photomanager.data.search.SearchHistoryScope
 import com.giant8east.photomanager.data.search.SearchQueryParser
+import com.giant8east.photomanager.pages.common.SearchSuggestion
 import com.giant8east.photomanager.data.settings.AlbumListSettings
+import com.giant8east.photomanager.data.split.CollectionAggregator
 import com.giant8east.photomanager.data.split.CollectionSplitAnalyzer
 import com.giant8east.photomanager.data.split.CollectionSplitPlan
 import com.giant8east.photomanager.data.split.CollectionSplitter
@@ -46,6 +51,8 @@ class AlbumViewModel @Inject constructor(
     private val deleteManager: DeleteManager,
     private val splitAnalyzer: CollectionSplitAnalyzer,
     private val collectionSplitter: CollectionSplitter,
+    private val collectionAggregator: CollectionAggregator,
+    private val searchHistoryData: SearchHistoryData,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
     var state by mutableStateOf<PageState<AlbumContent>>(PageState.Loading)
@@ -53,6 +60,8 @@ class AlbumViewModel @Inject constructor(
     val albums get() = (state as? PageState.Content)?.value?.albums.orEmpty()
     val deleteState: StateFlow<DeleteState> = deleteManager.state
     var batchSplitState by mutableStateOf<BatchSplitState>(BatchSplitState.Idle)
+        private set
+    var batchAggregateState by mutableStateOf<BatchAggregateState>(BatchAggregateState.Idle)
         private set
 
     /** 分组及其相册数量，抽屉与移动分组弹窗共用这一份事实来源。 */
@@ -64,8 +73,18 @@ class AlbumViewModel @Inject constructor(
         private set
     var searchInput by mutableStateOf("")
         private set
-    var authorSuggestions by mutableStateOf<List<TagSuggestionItem>>(emptyList())
-        private set
+    private var rawSearchHistory by mutableStateOf<List<String>>(emptyList())
+    private var tagSuggestions by mutableStateOf<List<TagSuggestionItem>>(emptyList())
+    /** 搜索下拉候选：历史记录在前，全分类 Tag 补全在后（对齐 EhViewer）。 */
+    val searchSuggestions: List<SearchSuggestion>
+        get() {
+            val historyItems = SearchHistoryRules.filter(rawSearchHistory, searchInput)
+                .map(SearchSuggestion::History)
+            val tagItems = tagSuggestions.map {
+                SearchSuggestion.Tag(it.namespace, it.value, it.albumCount)
+            }
+            return historyItems + tagItems
+        }
     var selectedGroupId by mutableStateOf<Long?>(null)
         private set
     /** 收藏视图与分组视图互斥，选中其一时清空另一个。 */
@@ -95,6 +114,7 @@ class AlbumViewModel @Inject constructor(
             observeGroups()
             observeUngroupedAlbumCount()
             observeFavoriteCount()
+            observeSearchHistory()
             observeAlbums()
         }
     }
@@ -120,7 +140,7 @@ class AlbumViewModel @Inject constructor(
     fun onSearchInputChange(value: String) {
         if (searchInput == value) return
         searchInput = value
-        refreshAuthorSuggestions(value)
+        refreshTagSuggestions(value)
         searchJob?.cancel()
         // 停掉在途查询，避免旧关键词的结果在防抖窗口里抢先上屏。
         albumQueryJob?.cancel()
@@ -131,15 +151,55 @@ class AlbumViewModel @Inject constructor(
         }
     }
 
-    /** 选中 EhViewer 风格作者补全项：替换末尾输入片段并立即查询，同时收起下拉列表。 */
-    fun selectAuthorSuggestion(suggestion: TagSuggestionItem) {
+    /** 按下键盘搜索键时记录当前关键词到本地搜索历史。 */
+    fun submitSearch() {
+        val trimmed = searchInput.trim()
+        if (trimmed.isEmpty()) return
+        recordSearchQuery(trimmed)
+    }
+
+    /** 点击详情页 Tag 胶囊跳转搜索时同步记入历史。 */
+    fun applyTagSearch(namespace: String, value: String) {
+        val token = SearchQueryParser.formatTagToken(namespace, value)
+        recordSearchQuery(token)
+        suggestionJob?.cancel()
+        tagSuggestions = emptyList()
+        searchInput = token
+        searchJob?.cancel()
+        albumQueryJob?.cancel()
+        state = PageState.Loading
+        observeAlbums()
+    }
+
+    /** 选中搜索历史项：置顶时间戳并立即查询。 */
+    fun selectHistorySuggestion(query: String) {
+        recordSearchQuery(query)
+        suggestionJob?.cancel()
+        tagSuggestions = emptyList()
+        searchInput = query
+        searchJob?.cancel()
+        albumQueryJob?.cancel()
+        state = PageState.Loading
+        observeAlbums()
+    }
+
+    /** 长按搜索历史项：原地删除该条记录。 */
+    fun deleteHistorySuggestion(query: String) {
+        viewModelScope.launch {
+            searchHistoryData.removeQuery(SearchHistoryScope.LOCAL, query)
+        }
+    }
+
+    /** 选中 Tag 补全项：替换末尾输入片段、写入历史并立即查询。 */
+    fun selectTagSuggestion(suggestion: SearchSuggestion.Tag) {
         val updated = SearchQueryParser.replaceTrailingWithTag(
             rawInput = searchInput,
             namespace = suggestion.namespace,
             value = suggestion.value
         )
+        recordSearchQuery(updated)
         suggestionJob?.cancel()
-        authorSuggestions = emptyList()
+        tagSuggestions = emptyList()
         searchInput = updated
         searchJob?.cancel()
         albumQueryJob?.cancel()
@@ -147,21 +207,35 @@ class AlbumViewModel @Inject constructor(
         observeAlbums()
     }
 
-    private fun refreshAuthorSuggestions(input: String) {
+    private fun recordSearchQuery(query: String) {
+        viewModelScope.launch {
+            searchHistoryData.addQuery(SearchHistoryScope.LOCAL, query)
+        }
+    }
+
+    private fun observeSearchHistory() {
+        viewModelScope.launch {
+            searchHistoryData.observeHistory(SearchHistoryScope.LOCAL).collect {
+                rawSearchHistory = it
+            }
+        }
+    }
+
+    private fun refreshTagSuggestions(input: String) {
         suggestionJob?.cancel()
-        val keyword = SearchQueryParser.extractSuggestionKeyword(input)
-        if (keyword.isEmpty()) {
-            authorSuggestions = emptyList()
+        val target = SearchQueryParser.extractSuggestionTarget(input)
+        if (target == null) {
+            tagSuggestions = emptyList()
             return
         }
         suggestionJob = viewModelScope.launch {
             try {
-                authorSuggestions = albumData.queryAuthorSuggestions(keyword)
+                tagSuggestions = albumData.queryTagSuggestions(target.namespace, target.keyword)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                Log.w(TAG, "Failed to query author suggestions for '$keyword'", error)
-                authorSuggestions = emptyList()
+                Log.w(TAG, "Failed to query tag suggestions for '$target'", error)
+                tagSuggestions = emptyList()
             }
         }
     }
@@ -176,7 +250,7 @@ class AlbumViewModel @Inject constructor(
         favoritesOnly = false
         searchInput = ""
         suggestionJob?.cancel()
-        authorSuggestions = emptyList()
+        tagSuggestions = emptyList()
         searchJob?.cancel()
         albumQueryJob?.cancel()
         if (leavingSearch) state = PageState.Loading
@@ -191,7 +265,7 @@ class AlbumViewModel @Inject constructor(
         selectedGroupId = null
         searchInput = ""
         suggestionJob?.cancel()
-        authorSuggestions = emptyList()
+        tagSuggestions = emptyList()
         searchJob?.cancel()
         albumQueryJob?.cancel()
         if (leavingSearch) state = PageState.Loading
@@ -341,10 +415,12 @@ class AlbumViewModel @Inject constructor(
         }
     }
 
-    /** 按预览方案逐个执行多合集目录拆分。 */
-    fun confirmBatchSplit(includeSinglePage: Boolean) {
+    /** 按预览方案与用户勾选的相册列表逐个执行多合集目录拆分。 */
+    fun confirmBatchSplit(selectedAlbumIds: Set<Long>, includeSinglePage: Boolean) {
         val preview = batchSplitState as? BatchSplitState.Preview ?: return
-        val targets = preview.items.filter { it.plan.selectedGroups(includeSinglePage).isNotEmpty() }
+        val targets = preview.items.filter {
+            it.album.id in selectedAlbumIds && it.plan.selectedGroups(includeSinglePage).isNotEmpty()
+        }
         if (targets.isEmpty()) {
             batchSplitState = BatchSplitState.Empty
             return
@@ -411,6 +487,59 @@ class AlbumViewModel @Inject constructor(
     fun resetBatchSplit() {
         if (batchSplitState !is BatchSplitState.Running) {
             batchSplitState = BatchSplitState.Idle
+        }
+    }
+
+    /** 将多选相册的图片聚合到用户指定的 [targetPath]（默认共同父目录），移空后清理空子目录并重扫。 */
+    fun confirmBatchAggregate(ids: Set<Long>, targetPath: String) {
+        if (batchAggregateState is BatchAggregateState.Running) return
+        val trimmedTarget = targetPath.trim()
+        if (trimmedTarget.isEmpty() || !trimmedTarget.startsWith("/")) {
+            errorMessage(R.string.album_aggregate_invalid_target)
+            return
+        }
+        val selected = albums.filter { it.id in ids }
+        if (selected.isEmpty()) return
+        val sourcePaths = selected.map { it.albumPath }
+        batchAggregateState = BatchAggregateState.Running(
+            completedDirs = 0,
+            totalDirs = sourcePaths.size
+        )
+        viewModelScope.launch {
+            try {
+                val summary = collectionAggregator.aggregate(
+                    sourceAlbumPaths = sourcePaths,
+                    targetPath = trimmedTarget,
+                    onProgress = { doneDirs, moved, skipped, failed, removed ->
+                        batchAggregateState = BatchAggregateState.Running(
+                            completedDirs = doneDirs,
+                            totalDirs = sourcePaths.size,
+                            movedFiles = moved,
+                            skippedExisting = skipped,
+                            failedFiles = failed,
+                            removedEmptyDirs = removed
+                        )
+                    }
+                )
+                batchAggregateState = BatchAggregateState.Done(
+                    movedFiles = summary.movedFiles,
+                    skippedExisting = summary.skippedExisting,
+                    failedFiles = summary.failedFiles,
+                    removedEmptyDirs = summary.removedEmptyDirs
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Failed to aggregate albums into $trimmedTarget", error)
+                batchAggregateState = BatchAggregateState.Idle
+                errorMessage(R.string.album_operation_failed)
+            }
+        }
+    }
+
+    fun resetBatchAggregate() {
+        if (batchAggregateState !is BatchAggregateState.Running) {
+            batchAggregateState = BatchAggregateState.Idle
         }
     }
 
@@ -573,4 +702,23 @@ sealed interface BatchSplitState {
         val movedFiles: Int,
         val failedFiles: Int
     ) : BatchSplitState
+}
+
+/** 批量聚合多个相册目录的状态机。 */
+sealed interface BatchAggregateState {
+    data object Idle : BatchAggregateState
+    data class Running(
+        val completedDirs: Int,
+        val totalDirs: Int,
+        val movedFiles: Int = 0,
+        val skippedExisting: Int = 0,
+        val failedFiles: Int = 0,
+        val removedEmptyDirs: Int = 0
+    ) : BatchAggregateState
+    data class Done(
+        val movedFiles: Int,
+        val skippedExisting: Int,
+        val failedFiles: Int,
+        val removedEmptyDirs: Int
+    ) : BatchAggregateState
 }

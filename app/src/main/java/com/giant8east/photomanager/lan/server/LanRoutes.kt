@@ -3,6 +3,7 @@ package com.giant8east.photomanager.lan.server
 
 import com.giant8east.photomanager.model.AlbumSortField
 import com.giant8east.photomanager.lan.protocol.DEFAULT_PAGE_LIMIT
+import com.giant8east.photomanager.lan.protocol.DEFAULT_TAG_SUGGEST_LIMIT
 import com.giant8east.photomanager.lan.protocol.DeviceInfoDto
 import com.giant8east.photomanager.lan.protocol.ErrorDto
 import com.giant8east.photomanager.lan.protocol.LanErrorCode
@@ -10,6 +11,7 @@ import com.giant8east.photomanager.lan.protocol.LanPairPendingDto
 import com.giant8east.photomanager.lan.protocol.LanPairRequestDto
 import com.giant8east.photomanager.lan.protocol.LanPairResponseDto
 import com.giant8east.photomanager.lan.protocol.MAX_PAGE_LIMIT
+import com.giant8east.photomanager.lan.protocol.MAX_TAG_SUGGEST_LIMIT
 import com.giant8east.photomanager.lan.protocol.PREVIEW_QUERY_PARAM
 import com.giant8east.photomanager.lan.protocol.SSE_HEARTBEAT_MILLIS
 import com.giant8east.photomanager.lan.protocol.SessionDto
@@ -180,6 +182,16 @@ fun Application.lanModule(
             // 某相册的图片列表；相册不存在时返回空数组（共享只包含有图的相册）
             get("/v1/albums/{id}/photos") {
                 call.respond(dataSource.photos(call.longPathParameter("id")))
+            }
+
+            // 标签自动补全：供远端搜索框按输入关键词及可选 namespace 查询宿主标签
+            get("/v1/tags/suggest") {
+                val query = call.request.queryParameters["q"]?.trim() ?: ""
+                val namespace = call.request.queryParameters["ns"]?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+                val limit = call.request.queryParameters["limit"]?.toIntOrNull()
+                    ?.coerceIn(1, MAX_TAG_SUGGEST_LIMIT)
+                    ?: DEFAULT_TAG_SUGGEST_LIMIT
+                call.respond(dataSource.tagSuggestions(query = query, namespace = namespace, limit = limit))
             }
 
             // 相册封面：优先下发 .thumb 压缩图，尚未生成时平滑回退首张原图

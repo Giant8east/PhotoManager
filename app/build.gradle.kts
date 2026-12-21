@@ -18,8 +18,8 @@ android {
         // 相册按真实目录路径扫描，最低 Android 11，统一使用“所有文件访问”权限。
         minSdk = 30
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

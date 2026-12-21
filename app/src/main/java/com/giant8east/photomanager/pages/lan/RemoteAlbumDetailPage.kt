@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.giant8east.photomanager.R
 import com.giant8east.photomanager.data.database.AlbumEntity
+import com.giant8east.photomanager.data.database.AlbumTagEntity
 import com.giant8east.photomanager.data.database.PhotoEntity
 import com.giant8east.photomanager.data.lan.RemoteAlbumKey
 import com.giant8east.photomanager.data.lan.RemoteDownloadStatus
@@ -49,6 +50,7 @@ fun RemoteAlbumDetailPage(
     navigator: AppNavigator,
     device: LanDevice,
     album: LanAlbumDto,
+    onTagClick: ((namespace: String, value: String) -> Unit)? = null,
     viewModel: RemoteAlbumDetailViewModel = hiltViewModel()
 ) {
     BackHandler { navigator.pop() }
@@ -89,8 +91,18 @@ fun RemoteAlbumDetailPage(
                 photoCount = album.photoCount,
                 totalSizeBytes = album.sizeBytes,
                 coverPath = album.coverUrl?.let { "http://${device.address}$it" }.orEmpty(),
-                albumPath = ""
+                albumPath = "",
+                displayTitle = album.displayTitle
             )
+        }
+        val remoteTags = remember(album.id, album.tags) {
+            album.tags.map { tag ->
+                AlbumTagEntity(
+                    albumId = album.id,
+                    namespace = tag.namespace,
+                    value = tag.value
+                )
+            }
         }
         val remotePhotos = remember(content.photos, device.address) {
             content.photos.map { photo ->
@@ -112,10 +124,11 @@ fun RemoteAlbumDetailPage(
         ) {
             AlbumDetailContent(
                 navigator = navigator,
-                content = AlbumDetailUiState(album = remoteAlbum, photos = remotePhotos),
+                content = AlbumDetailUiState(album = remoteAlbum, photos = remotePhotos, tags = remoteTags),
                 sourceLabel = device.name,
                 onRefreshDirectory = { onFinished -> onFinished(true) },
                 onToggleFavorite = {},
+                onTagClick = onTagClick,
                 primaryActionLabel = downloadButtonLabel,
                 primaryActionEnabled = true,
                 onPrimaryAction = {

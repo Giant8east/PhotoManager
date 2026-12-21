@@ -12,7 +12,6 @@ import com.giant8east.photomanager.data.database.PhotoDao
 import com.giant8east.photomanager.data.database.PhotoEntity
 import com.giant8east.photomanager.data.database.TagSuggestionItem
 import com.giant8east.photomanager.data.media.PhotoFormat
-import com.giant8east.photomanager.data.parse.AlbumNameParser
 import com.giant8east.photomanager.model.AlbumQuery
 import com.giant8east.photomanager.util.LocalPaths
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -37,9 +36,16 @@ class AlbumData @Inject constructor(
     fun observeAlbums(query: AlbumQuery): Flow<List<AlbumEntity>> =
         albumDao.observeAlbumQuery(AlbumQueryBuilder.build(query))
 
-    /** 按关键词查询匹配的作者标签建议（前缀优先、作品数降序）。 */
-    suspend fun queryAuthorSuggestions(keyword: String, limit: Int = 30): List<TagSuggestionItem> =
-        albumTagDao.queryTagSuggestions(AlbumNameParser.NS_AUTHOR, keyword, limit)
+    /** 按命名空间与关键词查询匹配的标签建议；[namespace] 为 null 时跨全部分类匹配。 */
+    suspend fun queryTagSuggestions(
+        namespace: String?,
+        keyword: String,
+        limit: Int = 40
+    ): List<TagSuggestionItem> = if (namespace == null) {
+        albumTagDao.queryAllTagSuggestions(keyword, limit)
+    } else {
+        albumTagDao.queryTagSuggestions(namespace, keyword, limit)
+    }
 
     /** 持续观察未分组相册数量。 */
     fun observeUngroupedAlbumCount(): Flow<Int> =
